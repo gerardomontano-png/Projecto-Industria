@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, WebSocket
 
 from app.schemas.inference import (
@@ -12,6 +14,7 @@ from app.schemas.inference import (
 from app.services.camera_session_manager import camera_session_manager
 from app.services.image_service import ImageInputError, decode_image
 from app.services.inference_service import InferenceError, inference_service
+from app.services.inference_status import classify_inference_error
 from app.services.model_registry import ModelRegistryError
 from app.services.stream_runner import serve_camera_stream
 
@@ -21,17 +24,20 @@ from app.services.roi_resolver import resolve_roi_absolute, roi_points_from_xywh
 router = APIRouter(tags=["inference"])
 
 
-def _http_error(exc: Exception) -> HTTPException:
+def _http_error(exc: Exception, model_id: str | None = None) -> HTTPException:
+    """Traduce cualquier error de inferencia a la forma estable del contrato.
+
+    Una ROI inválida es un error de cliente (400) con estructura estable; el
+    resto pasa por el clasificador del contrato de inferencia, que limpia el
+    mensaje de información sensible (rutas de pesos, credenciales).
+    """
     if isinstance(exc, ROIValidationError):
         return HTTPException(
             status_code=400,
             detail={"error": exc.code, "message": str(exc), "field": "roi"},
         )
-    if isinstance(exc, (ImageInputError, ModelRegistryError)):
-        return HTTPException(status_code=400, detail=str(exc))
-    if isinstance(exc, InferenceError):
-        return HTTPException(status_code=503, detail=str(exc))
-    return HTTPException(status_code=500, detail=str(exc))
+    body = classify_inference_error(exc, model_id)
+    return HTTPException(status_code=body.http_status, detail=body.to_dict())
 
 
 @router.get("/models", response_model=list[ModelInfo])
@@ -51,6 +57,7 @@ async def localization(
     y2: float | None = Query(default=None, description="Coordenada absoluta inferior de la ROI."),
     clamp: bool = Query(default=False, description="Si la ROI excede el frame, limitarla al borde en vez de rechazarla."),
 ) -> dict:
+    t0 = time.perf_counter()
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
@@ -63,9 +70,10 @@ async def localization(
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
             "detections": detections,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
     except Exception as exc:
-        raise _http_error(exc) from exc
+        raise _http_error(exc, model_id) from exc
 
 
 @router.post("/inference/classification", response_model=ClassificationResponse)
@@ -79,6 +87,7 @@ async def classification(
     y2: float | None = Query(default=None, description="Coordenada absoluta inferior de la ROI."),
     clamp: bool = Query(default=False, description="Si la ROI excede el frame, limitarla al borde en vez de rechazarla."),
 ) -> dict:
+    t0 = time.perf_counter()
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, _ = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
@@ -88,9 +97,10 @@ async def classification(
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
             "predictions": predictions,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
     except Exception as exc:
-        raise _http_error(exc) from exc
+        raise _http_error(exc, model_id) from exc
 
 
 @router.post("/inference/ocr", response_model=OCRResponse)
@@ -103,6 +113,7 @@ async def ocr(
     y2: float | None = Query(default=None, description="Coordenada absoluta inferior de la ROI."),
     clamp: bool = Query(default=False, description="Si la ROI excede el frame, limitarla al borde en vez de rechazarla."),
 ) -> dict:
+    t0 = time.perf_counter()
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
@@ -112,9 +123,10 @@ async def ocr(
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
             "results": results,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
     except Exception as exc:
-        raise _http_error(exc) from exc
+        raise _http_error(exc, model_id) from exc
 
 
 @router.post("/inference/anomaly", response_model=AnomalyResponse)
@@ -129,6 +141,7 @@ async def anomaly(
     y2: float | None = Query(default=None, description="Coordenada absoluta inferior de la ROI."),
     clamp: bool = Query(default=False, description="Si la ROI excede el frame, limitarla al borde en vez de rechazarla."),
 ) -> dict:
+    t0 = time.perf_counter()
     try:
         frame = decode_image(await image.read())
         reference = decode_image(await reference_image.read())
@@ -147,9 +160,10 @@ async def anomaly(
             "roi_points": roi_points_from_xywh(roi_value),
             "anomaly_score": score,
             "regions": regions,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
     except Exception as exc:
-        raise _http_error(exc) from exc
+        raise _http_error(exc, model_id) from exc
 
 
 @router.websocket("/ws/inference-stream")
@@ -169,7 +183,7 @@ async def inference_stream(
     def infer(frame) -> list[dict]:
         # La captura entrega el frame completo; el ROI se valida y aplica aquí.
         # Un ROI inválido lanza ROIValidationError, que el stream_runner traduce
-        # en un aviso al cliente sin cerrar la conexión (contrato de ROI).
+        # en un aviso al cliente sin cerrar la conexión.
         cropped, _, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
         _, detections = inference_service.localize(cropped, model_id, conf, iou, offset)
         return detections

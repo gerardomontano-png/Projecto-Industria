@@ -3,18 +3,13 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class BoundingBox(BaseModel):
-    x1: float
-    y1: float
-    x2: float
-    y2: float
-
-
 class Detection(BaseModel):
     class_id: int
     class_name: str
     confidence: float
-    bbox: BoundingBox
+    # El backend entrega la caja como [x1, y1, x2, y2] en píxeles del frame
+    # completo (ver inference_service.localize + image_service.map_bbox).
+    bbox: list[float]
 
 
 class LocalizationResponse(BaseModel):
@@ -25,6 +20,7 @@ class LocalizationResponse(BaseModel):
     roi: list[int] | None = None
     roi_points: list[int] | None = None
     detections: list[Detection]
+    latency_ms: float = 0.0
 
 
 class ClassificationItem(BaseModel):
@@ -39,6 +35,7 @@ class ClassificationResponse(BaseModel):
     roi: list[int] | None = None
     roi_points: list[int] | None = None
     predictions: list[ClassificationItem]
+    latency_ms: float = 0.0
 
 
 class OCRItem(BaseModel):
@@ -53,12 +50,13 @@ class OCRResponse(BaseModel):
     roi: list[int] | None = None
     roi_points: list[int] | None = None
     results: list[OCRItem]
+    latency_ms: float = 0.0
 
 
 class AnomalyRegion(BaseModel):
     score: float
     area: int
-    bbox: BoundingBox
+    bbox: list[float]
 
 
 class AnomalyResponse(BaseModel):
@@ -68,6 +66,7 @@ class AnomalyResponse(BaseModel):
     roi_points: list[int] | None = None
     anomaly_score: float
     regions: list[AnomalyRegion]
+    latency_ms: float = 0.0
 
 
 class ModelInfo(BaseModel):
