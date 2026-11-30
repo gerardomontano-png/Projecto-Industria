@@ -39,6 +39,16 @@ from app.services.camera_session_manager import (
 from app.services.frame_slot import FrameSlot, FrameSlotClosed
 from app.services.redaction import redact_source, redact_text
 from app.services.stream_protocol import encode_ws_message
+from app.services.stream_states import (
+    active_message,
+    classify_cause,
+    connecting_message,
+    disconnected_message,
+    error_message,
+    is_recoverable,
+    stopped_message,
+    StreamState,
+)
 
 InferFn = Callable[[np.ndarray], list]
 
@@ -73,16 +83,19 @@ class _Detections:
 async def _notify_and_close(
     websocket: WebSocket, camera_id: str, error: str, description: str, code: int
 ) -> None:
-    """Informa el motivo al cliente y cierra; tolera un socket ya cerrado."""
+    """
+    Emite el estado final de la sesión y cierra; tolera un socket ya cerrado.
+
+    La causa se traduce al estado observable (OMC-21): un cierre ordenado
+    produce un mensaje `stopped`; un fallo produce un mensaje `error` con su
+    código estable y si es recuperable. Se conserva el código de cierre de M07.
+    """
+    if classify_cause(error) is StreamState.STOPPED:
+        payload = stopped_message(camera_id, error, description).to_dict()
+    else:
+        payload = error_message(error, description, camera_id=camera_id).to_dict()
     with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
-        await websocket.send_json(
-            {
-                "connected": False,
-                "camera_id": camera_id,
-                "error": error,
-                "description": description,
-            }
-        )
+        await websocket.send_json(payload)
         await websocket.close(code=code)
 
 
@@ -148,7 +161,8 @@ async def _run_tasks(
     camera_id: str,
     infer: Optional[InferFn],
     infer_every_n_frames: int,
-) -> None:
+) -> bool:
+    """Atiende las tareas del cliente. Devuelve True si el cliente se desconectó."""
     settings = get_settings()
     detections = _Detections()
 
@@ -174,24 +188,25 @@ async def _run_tasks(
         await asyncio.gather(*tasks, return_exceptions=True)
 
     if receiver in done:
-        return  # el cliente se desconectó
+        return True  # el cliente se desconectó
 
     error = next(
         (t.exception() for t in done if not t.cancelled() and t.exception() is not None),
         None,
     )
     if error is None or isinstance(error, WebSocketDisconnect):
-        return
+        return True
     if isinstance(error, FrameSlotClosed):
         close_code = CLOSE_CODES.get(error.code, 1011)
         await _notify_and_close(
             websocket, camera_id, error.code, redact_text(str(error)), close_code
         )
-        return
+        return False
     session.record_error(str(error))
     await _notify_and_close(
         websocket, camera_id, STREAM_ERROR_CODE, redact_text(str(error)), 1011
     )
+    return False
 
 
 async def serve_camera_stream(
@@ -222,6 +237,12 @@ async def serve_camera_stream(
     # sin credenciales (M12).
     public_id = redact_source(camera_id)
 
+    # Estado inicial: la conexión se abrió y se está preparando la sesión.
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
+        await websocket.send_json(
+            connecting_message(public_id, client_id=client_id).to_dict()
+        )
+
     try:
         session = await manager.acquire(camera_id, client_id)
     except SessionError as exc:
@@ -239,19 +260,26 @@ async def serve_camera_stream(
 
     try:
         await websocket.send_json(
-            {
-                "connected": True,
-                "camera_id": public_id,
-                "client_id": client_id,
-                "state": manager.state.value,
-                "started_by": session.started_by.value,
-                "error": None,
-                "description": ready_description,
-            }
+            active_message(
+                public_id,
+                # Campos de M07 conservados para compatibilidad hacia atrás
+                connected=True,
+                client_id=client_id,
+                lifecycle_state=manager.state.value,
+                started_by=session.started_by.value,
+                error=None,
+                ready_description=ready_description,
+            ).to_dict()
         )
-        await _run_tasks(websocket, session, slot, public_id, infer, infer_every_n_frames)
+        disconnected = await _run_tasks(
+            websocket, session, slot, public_id, infer, infer_every_n_frames
+        )
+        if disconnected:
+            # El cliente cerró por su lado: estado `disconnected`.
+            with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
+                await websocket.send_json(disconnected_message(public_id).to_dict())
     except WebSocketDisconnect:
         pass
     finally:
-        # Pase lo que pase, la cámara vuelve a quedar disponible.
+        # Pase lo que pase, la cámara vuelve a quedar disponible (M07).
         await manager.release(client_id)
