@@ -71,17 +71,17 @@ Respuesta:
   "roi": null,
   "roi_points": null,
   "detections": [
-    {"class_id": 0, "class_name": "pieza", "confidence": 0.93, "bbox": [10.0, 20.0, 110.0, 160.0]}
+    {"class_id": 0, "class_name": "pieza", "confidence": 0.93, "bbox": {"x1": 10.0, "y1": 20.0, "x2": 110.0, "y2": 160.0}}
   ],
   "latency_ms": 18.4
 }
 ```
 
-Cada detección cumple el contrato: `class_id` (entero), `class_name` (texto), `confidence` (en `[0, 1]`) y `bbox` como `[x1, y1, x2, y2]` en píxeles del frame completo, con área (`x2 > x1`, `y2 > y1`).
+Cada detección cumple el contrato: `class_id` (entero), `class_name` (texto), `confidence` (en `[0, 1]`) y `bbox` como objeto `{x1, y1, x2, y2}` en píxeles del frame completo, con área (`x2 > x1`, `y2 > y1`).
 
-### Hallazgo de la validación: el bounding box es una lista, no un objeto
+### El bounding box del contrato es un objeto
 
-Al validar el contrato se encontró un desajuste entre el esquema declarado y lo que el servicio realmente entrega. El esquema (`app/schemas/inference.py`) declaraba `bbox` como un objeto `BoundingBox` (`{x1, y1, x2, y2}`), pero el servicio (`inference_service.localize` → `image_service.map_bbox`) devuelve, y el frontend consume, una **lista** `[x1, y1, x2, y2]`. Se alineó el esquema con la realidad del backend (lista), que es la forma que el contrato promete a partir de ahora. El mismo ajuste aplica a `bbox` dentro de las regiones de anomalía.
+La respuesta expone `bbox` como un objeto `{x1, y1, x2, y2}`. YOLO entrega internamente las coordenadas como una lista `[x1, y1, x2, y2]`, pero `InferenceService.localize()` las adapta a ese objeto mediante `image_service.map_bbox()` antes de devolverlas. Ese objeto es el contrato que consumen el esquema, las pruebas y el frontend; la validación de OMC-102 usa ese flujo (`InferenceService.localize()`), no la salida cruda del modelo. El mismo formato aplica a `bbox` dentro de las regiones de anomalía.
 
 ## 3. Tiempo de inferencia, sin información sensible
 
@@ -111,7 +111,7 @@ El mensaje siempre pasa por `scrub_message` antes de salir.
 
 ## 5. Validación: dobles de prueba y modelo real
 
-**Dobles de prueba** (`tests/test_inference_contract.py`): validan todo el contrato sin modelo ni cámara, con un `InferenceService` falso que devuelve detecciones fijas o lanza errores a voluntad, y el `SimulatedInferenceEngine` de E01/E02 para la carga única. Cubren el estado, la estructura de la inferencia, el tiempo, los errores y el enmascarado.
+**Dobles de prueba** (`tests/test_inference_contract.py`): validan todo el contrato sin modelo ni cámara, con un `InferenceService` falso que devuelve detecciones fijas (con el `bbox` en el mismo formato de objeto que entrega `InferenceService.localize()`) o lanza errores a voluntad, y el `SimulatedInferenceEngine` de E01/E02 para la carga única. Cubren el estado, la estructura de la inferencia, el tiempo, los errores y el enmascarado.
 
 **Modelo real** (`scripts/validate_yolo.py`): ejecuta el YOLO real sobre una imagen y comprueba que cada detección cumple el contrato (clase, confianza en rango, bbox con área) y que se registró el tiempo. Es reproducible y no interactivo: si `ultralytics` no está instalado, lo informa y termina con código 0, sin romper una canalización. Cuando el modelo está disponible, valida la integración de verdad.
 
@@ -154,7 +154,7 @@ Se comprobó que las pruebas detectan los fallos reales: si `scrub_message` no o
 | `app/services/inference_status.py` | Arma el estado y clasifica errores al contrato |
 | `app/api/routers/inference_status.py` | Endpoint `GET /inference/status` |
 | `app/api/routers/inference.py` | Añade `latency_ms` y errores de contrato (aditivo) |
-| `app/schemas/inference.py` | `latency_ms` y `bbox` alineado a lista |
+| `app/schemas/inference.py` | Añade `latency_ms` a las respuestas (el `bbox` se mantiene como objeto `{x1, y1, x2, y2}`) |
 | `app/main.py` | Registra el router de estado |
 | `tests/test_inference_contract.py` | Pruebas del contrato con dobles |
 | `scripts/validate_yolo.py` | Validación reproducible del modelo real |

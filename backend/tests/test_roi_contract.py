@@ -183,12 +183,12 @@ class _FakeInference:
     def localize(self, image, model_id, conf, iou, offset=(0, 0)):
         h, w = image.shape[:2]
         ox, oy = offset
-        # El schema entrega bbox como lista [x1, y1, x2, y2] (formato unificado
-        # del proyecto, el que YOLO real produce).
+                # El schema entrega bbox como objeto {x1, y1, x2, y2}, igual que
+        # InferenceService.localize() vía map_bbox().
         return (model_id or "yolo"), [
             {"class_id": 0, "class_name": "pieza", "confidence": 0.9,
-             "bbox": [float(ox), float(oy),
-                      float(ox + min(10, w)), float(oy + min(10, h))]}
+             "bbox": {"x1": float(ox), "y1": float(oy),
+                      "x2": float(ox + min(10, w)), "y2": float(oy + min(10, h))}}
         ]
 
 

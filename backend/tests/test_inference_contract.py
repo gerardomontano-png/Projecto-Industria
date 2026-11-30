@@ -88,9 +88,9 @@ class FakeInferenceService:
         selected = model_id or "yolo26n-localization"
         detections = [
             {"class_id": 0, "class_name": "pieza", "confidence": 0.93,
-             "bbox": [10.0, 20.0, 110.0, 160.0]},
+             "bbox": {"x1": 10.0, "y1": 20.0, "x2": 110.0, "y2": 160.0}},
             {"class_id": 2, "class_name": "tornillo", "confidence": 0.71,
-             "bbox": [200.0, 50.0, 240.0, 90.0]},
+             "bbox": {"x1": 200.0, "y1": 50.0, "x2": 240.0, "y2": 90.0}},
         ]
         return selected, detections
 
@@ -199,8 +199,7 @@ def test_localizacion_devuelve_clase_confianza_y_bbox(client):
     assert set(d) == {"class_id", "class_name", "confidence", "bbox"}
     assert d["class_name"] == "pieza"
     assert 0.0 <= d["confidence"] <= 1.0
-    assert d["bbox"] == [10.0, 20.0, 110.0, 160.0]
-
+    assert d["bbox"] == {"x1": 10.0, "y1": 20.0, "x2": 110.0, "y2": 160.0}
 
 def test_la_respuesta_incluye_el_tiempo_de_inferencia(client):
     r = client.post(
