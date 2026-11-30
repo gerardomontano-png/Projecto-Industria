@@ -49,6 +49,7 @@ from app.services.camera_session_manager import (
 )
 from app.services.frame_slot import FrameSlot, FrameSlotClosed
 from app.services.redaction import redact_source, redact_text
+from app.services.roi_contract import ROIValidationError
 from app.services.stream_control import RoiConfig, RoiOutOfFrame, StreamControl, roi_to_dict
 from app.services.stream_protocol import encode_ws_message
 
@@ -173,10 +174,15 @@ async def _receive_loop(
 
 
 def _call_infer(infer: InferFn, frame: np.ndarray, roi, with_roi: bool) -> tuple:
-    """Se ejecuta en un hilo. Una ROI fuera del frame no es un fallo del stream."""
+    """
+    Se ejecuta en un hilo. Una ROI inválida o fuera del frame no es un fallo del
+    stream: el frame se envía sin detecciones y con `detections_status`
+    "roi_out_of_frame". Cubre tanto RoiOutOfFrame (ROI en vivo) como
+    ROIValidationError (contrato de ROI absoluta).
+    """
     try:
         return (infer(frame, roi) if with_roi else infer(frame)), STATUS_OK
-    except RoiOutOfFrame:
+    except (RoiOutOfFrame, ROIValidationError):
         return [], STATUS_ROI_OUT_OF_FRAME
 
 
