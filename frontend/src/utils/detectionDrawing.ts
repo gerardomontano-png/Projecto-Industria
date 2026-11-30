@@ -3,7 +3,8 @@
 // las cajas correspondan siempre al frame que se ve.
 import type { LocalizationDetection } from '../types';
 import { bboxToCanvas, computeBBoxTransform, computeContainFit, type Size } from './bboxTransform';
-import { colorForClass, labelTextColor } from './detectionColors';
+import type { AccuracyLevel } from '../store/detectionColorStore';
+import { colorForClass, labelTextColor, colorForConfidence } from './detectionColors';
 
 const LABEL_HEIGHT = 16;
 const LINE_WIDTH = 2;
@@ -48,7 +49,8 @@ export function redrawDetections(
   detections: LocalizationDetection[],
   frame: Size,
   display: Size,
-  sourceSize?: Size | null
+  sourceSize?: Size | null,
+  accuracyLevels?: AccuracyLevel[]
 ): void {
   if (display.width <= 0 || display.height <= 0) return;
   const ctx = prepareCanvas(canvas, display);
@@ -64,10 +66,15 @@ export function redrawDetections(
     const rect = bboxToCanvas(det.bbox, transform, fit);
     if (!rect) continue;
 
-    const color = colorForClass(det.classId);
+    // La caja identifica la clase: cada clase conserva su color en todos los frames.
+    const classColor = colorForClass(det.classId);
+    // La etiqueta (donde va el %) muestra el nivel de confianza configurado, si lo hay.
+    const labelColor = accuracyLevels
+      ? colorForConfidence(det.confidence, accuracyLevels)
+      : classColor;
 
     // Caja de la detección
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = classColor;
     ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
 
     // Etiqueta: clase + % de confianza
@@ -76,9 +83,9 @@ export function redrawDetections(
     // Si no cabe encima de la caja, se dibuja por dentro; nunca se sale por la derecha
     const ly = rect.y - LABEL_HEIGHT >= fit.dy ? rect.y - LABEL_HEIGHT : rect.y;
     const lx = Math.max(fit.dx, Math.min(rect.x, fit.dx + fit.dw - tw));
-    ctx.fillStyle = color;
+    ctx.fillStyle = labelColor;
     ctx.fillRect(lx, ly, tw, LABEL_HEIGHT);
-    ctx.fillStyle = labelTextColor(color);
+    ctx.fillStyle = labelTextColor(labelColor);
     ctx.fillText(label, lx + 3, ly + LABEL_HEIGHT - 4);
   }
 }

@@ -4,6 +4,7 @@ import time
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, WebSocket
 
+from app.api.http_errors import to_http_error as _http_error
 from app.schemas.inference import (
     AnomalyResponse,
     ClassificationResponse,
@@ -20,6 +21,8 @@ from app.services.stream_runner import serve_camera_stream
 
 from app.services.roi_contract import ROIValidationError
 from app.services.roi_resolver import resolve_roi_absolute, roi_points_from_xywh
+from app.services.stream_control import RoiOutOfFrame, StreamControl
+from app.services.stream_runner import INFERENCE_TIMEOUT_S, serve_camera_stream
 
 router = APIRouter(tags=["inference"])
 
@@ -42,7 +45,8 @@ def _http_error(exc: Exception, model_id: str | None = None) -> HTTPException:
 
 @router.get("/models", response_model=list[ModelInfo])
 def list_models() -> list[dict]:
-    return inference_service.list_models()
+    # Además de cada modelo, informa si el motor está listo, apagado o en error.
+    return with_engine_status(inference_service.list_models(), inference_lifecycle.get_status())
 
 
 @router.post("/inference/localization", response_model=LocalizationResponse)
@@ -174,11 +178,12 @@ async def inference_stream(
     conf: float = Query(default=0.25, ge=0.0, le=1.0),
     iou: float = Query(default=0.45, ge=0.0, le=1.0),
     infer_every_n_frames: int = Query(default=3, ge=1, le=120),
-    x1: float | None = Query(default=None),
-    y1: float | None = Query(default=None),
-    x2: float | None = Query(default=None),
-    y2: float | None = Query(default=None),
-    clamp: bool = Query(default=False),
+    inference_timeout_s: float = Query(default=INFERENCE_TIMEOUT_S, gt=0, le=5.0),
+    roi: str | None = Query(default=None),
+    x1: int | None = Query(default=None),
+    y1: int | None = Query(default=None),
+    x2: int | None = Query(default=None),
+    y2: int | None = Query(default=None),
 ) -> None:
     def infer(frame) -> list[dict]:
         # La captura entrega el frame completo; el ROI se valida y aplica aquí.
@@ -186,7 +191,8 @@ async def inference_stream(
         # en un aviso al cliente sin cerrar la conexión.
         cropped, _, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
         _, detections = inference_service.localize(cropped, model_id, conf, iou, offset)
-        return detections
+        # Coordenadas absolutas del frame original, recortadas a sus límites.
+        return normalize_detections(detections, width, height)
 
     await serve_camera_stream(
         websocket,
@@ -195,4 +201,6 @@ async def inference_stream(
         "Cámara detectada. Iniciando inferencia.",
         infer=infer,
         infer_every_n_frames=infer_every_n_frames,
+        inference_timeout_s=inference_timeout_s,
+        control=control,
     )

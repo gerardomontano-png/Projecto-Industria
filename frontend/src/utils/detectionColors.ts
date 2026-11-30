@@ -2,11 +2,8 @@
  * Paleta fija de colores por clase de detección.
  * El color depende solo del classId, así una clase se ve igual en todos los frames,
  * cámaras y sesiones.
- *
- * PENDIENTE: validar con Esme (diseño). Base: Tableau 10 sin el gris, que se pierde
- * con el fondo gris del visor. Si diseño define otra paleta, solo hay que cambiar
- * DETECTION_PALETTE.
  */
+import type { AccuracyLevel } from '../store/detectionColorStore';
 
 export const DETECTION_PALETTE = [
   '#4E79A7', // azul
@@ -45,4 +42,32 @@ export function labelTextColor(background: string): string {
   // Luminancia percibida (ITU-R BT.601)
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.6 ? '#1f2430' : '#fff';
+}
+
+/**
+ * Devuelve el color según el nivel de confidence configurado por el usuario.
+ *
+ * Los niveles "≥" se evalúan del umbral más alto al más bajo. Todo lo que queda
+ * por debajo del "≥" más bajo toma el color del nivel "≤" (el más bajo), así
+ * ninguna detección se queda sin color aunque los umbrales dejen un hueco
+ * (p. ej. Media ≥ 50 y Baja ≤ 30 dejaban 31–49 % en gris).
+ */
+export function colorForConfidence(
+  confidence: number,
+  levels: AccuracyLevel[]
+): string {
+  if (levels.length === 0) return UNKNOWN_CLASS_COLOR;
+  const score = confidence * 100;
+
+  const atLeast = levels
+    .filter((level) => level.operator === '>=')
+    .sort((a, b) => b.threshold - a.threshold);
+  const match = atLeast.find((level) => score >= level.threshold);
+  if (match) return match.color;
+
+  const atMost = levels
+    .filter((level) => level.operator === '<=')
+    .sort((a, b) => a.threshold - b.threshold);
+  const lowest = atMost.find((level) => score <= level.threshold) ?? atMost[atMost.length - 1];
+  return (lowest ?? atLeast[atLeast.length - 1]).color;
 }
