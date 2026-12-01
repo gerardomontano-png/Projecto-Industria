@@ -131,11 +131,13 @@ def esperar(condicion, limite: float = 2.0) -> None:
 
 
 def esperar_fin(ws) -> tuple[dict, int]:
-    """Descarta frames hasta el mensaje JSON de fin y devuelve (mensaje, código de cierre)."""
+    """Descarta frames (y el aviso inicial `connecting`) hasta el mensaje JSON de fin."""
     while True:
         mensaje = ws.receive()
         if mensaje.get("text"):
             datos = json.loads(mensaje["text"])
+            if datos.get("stream_state") == "connecting":
+                continue  # OMC-21: ignora el aviso inicial de connecting
             cierre = ws.receive()
             assert cierre["type"] == "websocket.close"
             return datos, cierre["code"]
