@@ -24,6 +24,8 @@ class LocalizationResponse(BaseModel):
     image_height: int
     roi: list[int] | None = None
     roi_points: list[int] | None = None
+    # Tiempo real de la operación de inferencia, en milisegundos (OMC-102).
+    latency_ms: float = 0.0
     detections: list[Detection]
 
 
@@ -38,6 +40,7 @@ class ClassificationResponse(BaseModel):
     model_id: str
     roi: list[int] | None = None
     roi_points: list[int] | None = None
+    latency_ms: float = 0.0
     predictions: list[ClassificationItem]
 
 
@@ -52,6 +55,7 @@ class OCRResponse(BaseModel):
     model_id: str
     roi: list[int] | None = None
     roi_points: list[int] | None = None
+    latency_ms: float = 0.0
     results: list[OCRItem]
 
 
@@ -66,6 +70,7 @@ class AnomalyResponse(BaseModel):
     model_id: str
     roi: list[int] | None = None
     roi_points: list[int] | None = None
+    latency_ms: float = 0.0
     anomaly_score: float
     regions: list[AnomalyRegion]
 
