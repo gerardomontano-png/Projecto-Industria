@@ -29,8 +29,8 @@ código de cierre que recibe el cliente (ver CLOSE_CODES).
 
 Estado de ciclo de vida (OMC-21): además del código de cierre, cada aviso del
 socket lleva una etiqueta `stream_state` (active al quedar listo; stopped,
-disconnected o error al cerrar) para que el cliente muestre el estado de la
-conexión sin interpretar banderas sueltas (ver stream_states.py).
+disconnected o error al cerrar) y, en los avisos de cierre, `recoverable`, que
+indica si el cliente puede reintentar (ver stream_states.py).
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ from app.services.redaction import redact_source, redact_text
 from app.services.roi_contract import ROIValidationError
 from app.services.stream_control import RoiConfig, RoiOutOfFrame, StreamControl, roi_to_dict
 from app.services.stream_protocol import encode_ws_message
-from app.services.stream_states import STATE_ACTIVE, state_for_cause
+from app.services.stream_states import STATE_ACTIVE, is_recoverable, state_for_cause
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +117,7 @@ async def _notify_and_close(
                 "connected": False,
                 "camera_id": camera_id,
                 "stream_state": state_for_cause(error),
+                "recoverable": is_recoverable(error),
                 "error": error,
                 "description": description,
             }

@@ -6,24 +6,26 @@ cierra, pero lo hace con banderas sueltas: `connected` en true o false, un
 `error` con su código y un código de cierre del WebSocket. El frontend tenía que
 interpretar esa combinación para saber "en qué va" la conexión.
 
-Este módulo le pone un nombre explícito a ese ciclo de vida. Es una sola
-etiqueta, `stream_state`, que acompaña a cada aviso del socket para que el
-cliente la muestre tal cual, sin deducir nada:
+Este módulo le pone un nombre explícito a ese ciclo de vida. Dos piezas viajan
+con cada aviso del socket:
 
-  - connecting:   el cliente abrió el socket y todavía no llega la confirmación
-                  de que la cámara quedó lista. Es el estado implícito del lado
-                  del cliente mientras espera el primer mensaje del servidor.
-  - active:       la cámara quedó lista y el video ya fluye.
-  - stopped:      un cierre controlado: un operador detuvo la sesión, el servicio
-                  se está apagando o el stream se cerró de forma normal.
-  - disconnected: a este cliente lo expulsó un operador.
-  - error:        un fallo (cámara no disponible, lectura, procesamiento o un
-                  rechazo por política) cerró el stream.
+  - `stream_state`: una etiqueta de estado que el cliente muestra tal cual.
+      - connecting:   el cliente abrió el socket y aún no llega la confirmación
+                      de que la cámara quedó lista (estado del lado del cliente,
+                      mientras espera el primer mensaje del servidor).
+      - active:       la cámara quedó lista y el video ya fluye.
+      - stopped:      cierre controlado (un operador detuvo la sesión, el
+                      servicio se apaga o el stream se cerró normalmente).
+      - disconnected: a este cliente lo expulsó un operador.
+      - error:        un fallo (cámara no disponible, lectura, procesamiento o un
+                      rechazo por política) cerró el stream.
 
-Importante: este módulo NO cambia ningún código de cierre del WebSocket ni ningún
-campo que el stream ya enviaba. Solo agrega `stream_state`, de modo que la causa
-del cierre tenga, además de su código, una palabra estable que el cliente pueda
-mostrar directamente.
+  - `recoverable`: en los avisos de error/cierre, si tiene sentido que el cliente
+      reintente. Separa lo transitorio ("intente de nuevo") de lo deliberado o
+      terminal, para que el frontend decida si reintenta solo o muestra un fin.
+
+Este módulo NO cambia ningún código de cierre del WebSocket ni ningún campo que
+el stream ya enviaba: solo agrega `stream_state` y `recoverable`.
 """
 
 from __future__ import annotations
@@ -52,6 +54,20 @@ _CAUSE_TO_STATE: dict[str, str] = {
     "CLIENT_DISCONNECTED": STATE_DISCONNECTED,
 }
 
+# Causas de cierre que NO se resuelven reintentando: son deliberadas (un operador
+# actuó) o terminales (el servicio se apaga, el slot se cerró normalmente). Ante
+# ellas el cliente no debería reintentar en automático. Todo lo que no esté aquí
+# se considera recuperable: condiciones transitorias o de "intente más tarde"
+# (cámara ocupada, no disponible, sin frames, errores de lectura o de
+# procesamiento), donde un reintento sí puede funcionar.
+_NON_RECOVERABLE: set[str] = {
+    "SESSION_STOPPED",
+    "CLIENT_DISCONNECTED",
+    "SERVICE_SHUTTING_DOWN",
+    "SERVICE_SHUTDOWN",
+    "STREAM_CLOSED",
+}
+
 
 def state_for_cause(cause: str | None) -> str:
     """
@@ -66,3 +82,24 @@ def state_for_cause(cause: str | None) -> str:
     if cause is None:
         return STATE_ERROR
     return _CAUSE_TO_STATE.get(cause, STATE_ERROR)
+
+
+def is_recoverable(cause: str | None) -> bool:
+    """
+    ¿Tiene sentido que el cliente reintente ante esta causa de cierre?
+
+    Recuperable (True): condiciones transitorias o de "intente más tarde" —
+    cámara ocupada, no disponible, sin frames, errores de lectura o de
+    procesamiento—. Reintentar puede funcionar.
+
+    No recuperable (False): cierres deliberados o terminales —un operador detuvo
+    la sesión o expulsó al cliente, o el servicio se está apagando—. Reintentar
+    en automático no corresponde.
+
+    Una causa desconocida se trata como recuperable: ante algo que aún no
+    mapeamos, es más seguro permitir el reintento que bloquearlo. Sin causa
+    (None) se trata como no recuperable, por prudencia.
+    """
+    if cause is None:
+        return False
+    return cause not in _NON_RECOVERABLE
