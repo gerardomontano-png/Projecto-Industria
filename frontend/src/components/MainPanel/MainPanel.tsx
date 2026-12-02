@@ -5,7 +5,7 @@ import { useCameraSignal } from '../../hooks/useCameraSignal';
 import { useModels } from '../../hooks/useModels';
 import { LeftSideBar } from './LeftSidebar';
 import { LiveViewer } from './LiveViewer';
-import { ResultsHistoryPanel, type ResultHistoryItem } from './ResultsHistoryPanel';
+import { LiveResultsPanel } from './ResultsHistoryPanel';
 import { useJobStore } from '../../store/jobStore';
 import { useToastStore } from '../../store/toastStore';
 import { useInferenceConnectionStore } from '../../store/inferenceConnectionStore';
@@ -21,14 +21,6 @@ const FALLBACK_CAMERA: Camera = {
   status: 'disconnected',
   isActive: false,
 };
-
-const mockResults: ResultHistoryItem[] = [
-  { frameId: 'f-1.004', result: 'ok', timestamp: Date.now() - 5_000 },
-  { frameId: 'f-1.003', result: 'ok', timestamp: Date.now() - 12_000 },
-  { frameId: 'f-1.002', result: 'nok', timestamp: Date.now() - 20_000 },
-  { frameId: 'f-1.001', result: 'ok', timestamp: Date.now() - 33_000 },
-  { frameId: 'f-1.000', result: 'ok', timestamp: Date.now() - 40_000 },
-];
 
 const KNOWN_PROTOCOLS: CameraProtocol[] = [
   'usb3',
@@ -163,7 +155,8 @@ function MainPanel() {
           apiCameras={apiCameras}
           onCameraChange={handleCameraChange}
         />
-        <ResultsHistoryPanel results={mockResults} />
+        {/* BUG-13: detecciones reales del frame visible (antes: mockResults fijos) */}
+        <LiveResultsPanel />
       </div>
     </div>
   );

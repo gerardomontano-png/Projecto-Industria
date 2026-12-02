@@ -42,7 +42,28 @@ export interface RawFrameMetadata {
         confidence?: number;
         bbox?: { x1: number; y1: number; x2: number; y2: number };
     }>;
+    /**
+     * Si el backend infirió sobre ESTE frame (stream_runner.py). Con `infer_every_n_frames`
+     * la mayoría llegan como 'skipped' con detections = [], lo que NO significa "sin objetos".
+     */
+    detections_status?: string;
 }
+
+/**
+ * Estado de las detecciones de un frame, según `detections_status` del backend:
+ * - ok: se infirió sobre este frame
+ * - skipped / busy / timeout: no se infirió (lista vacía que no significa "sin objetos")
+ * - roi_out_of_frame / disabled: no hay detecciones válidas que mostrar
+ * - null: el backend no mandó el campo (se trata como 'ok')
+ */
+export type DetectionsStatus =
+    | 'ok'
+    | 'skipped'
+    | 'busy'
+    | 'timeout'
+    | 'roi_out_of_frame'
+    | 'disabled'
+    | 'unknown';
 
 /** Detecciones de una misma clase dentro de un frame */
 export interface DetectionClassGroup {
@@ -67,4 +88,11 @@ export interface FrameMetadata {
     readonly byClass: DetectionClassGroup[];
     /** Espacio de coordenadas de las bbox; null = píxeles del frame (caso actual) */
     readonly sourceSize: { width: number; height: number } | null;
+    /** `detections_status` del backend para este frame; null si no lo mandó */
+    readonly detectionsStatus: DetectionsStatus | null;
+    /**
+     * Frame (sequence) sobre el que se calcularon `detections`. Igual a `sequence` si son
+     * de este frame; menor si se conservaron de la última inferencia (frames 'skipped').
+     */
+    readonly detectionsFromSequence: number;
 }

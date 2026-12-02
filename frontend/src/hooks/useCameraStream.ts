@@ -25,6 +25,7 @@ import type { FrameWorkerResult } from '../workers/frameDeserializer';
 import { clearDetections, redrawDetections } from '../utils/detectionDrawing';
 import { computeContainFit } from '../utils/bboxTransform';
 import { FrameBuffer } from '../utils/frameBuffer';
+import { createDetectionHold } from '../utils/detectionHold';
 import { WS_URL } from '../config';
 import {
   flushLiveInferenceFrame,
@@ -302,11 +303,17 @@ export function useCameraStream(
       type: 'module',
     });
 
+    // Frames sin inferencia ('skipped'/'busy'/'timeout') muestran la última inferencia
+    // válida en vez de "0 detecciones", para que overlay y panel no parpadeen.
+    // Se aplica aquí, a cada frame en orden, antes del buffer que descarta frames.
+    const detectionHold = createDetectionHold();
+
     worker.onmessage = (event: MessageEvent<FrameWorkerResult>) => {
       const { metadata, jpeg } = event.data;
       lastFrameAtRef.current = Date.now();
-      frameBuffer.current.push({ jpeg, metadata });
+      frameBuffer.current.push({ jpeg, metadata: detectionHold.apply(metadata) });
 
+      // El "último evento" guarda la imagen con las detecciones calculadas sobre ELLA
       const liveMeta = liveEventMetaRef.current;
       if (liveMeta) {
         recordLiveInferenceFrame({ ...liveMeta, jpeg, detections: metadata.detections });
@@ -334,6 +341,7 @@ export function useCameraStream(
         // usa la hora del último frame de la conexión anterior y la cierra al instante.
         lastFrameAtRef.current = 0;
         frameBuffer.current.clear(); // T-015: volvió la conexión; descarta frames viejos del corte
+        detectionHold.reset(); // las detecciones de antes del corte ya no aplican
         setIsConnected(true);
         setConnectionState('connected');
         setError(null);
