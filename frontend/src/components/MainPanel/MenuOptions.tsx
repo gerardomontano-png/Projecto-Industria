@@ -28,8 +28,8 @@ function TabBar({
           onClick={() => onChange(tab)}
           className={`px-4 py-0.5 rounded-3xl text-[13px] transition-colors cursor-pointer ${
             active === tab
-              ? 'bg-[#393939] text-white shadow-sm'
-              : 'text-[#393939] hover:text-[#393939]'
+              ? 'bg-[#393939] dark:bg-[#2d2d2d] text-white shadow-sm'
+              : 'text-[#393939] dark:text-white hover:text-[#393939] dark:hover:text-[#eaeaea]'
           }`}
         >
           {tab}

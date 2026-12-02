@@ -13,6 +13,7 @@ import { DetectionCanvas } from './DetectionCanvas';
 import { StreamSessionNotice } from './StreamSessionNotice';
 import { useJobStore } from '../../store/jobStore';
 import { retryJob } from '../../store/jobErrorBridge';
+import { computeContainFit } from '../../utils/bboxTransform';
 
 interface LiveViewerProps {
   camera: Camera;
@@ -95,6 +96,8 @@ export function LiveViewer({
 
   const { canvasRef, detectionCanvasRef, displaySize, naturalSize, session, connectionState, retry } =
     useCameraStream(cameraId, streamOptions);
+  
+  const imageFit = naturalSize ? computeContainFit(displaySize, naturalSize) : null;
 
   return (
     <div className="flex flex-col items-center gap-3 min-h-0 mt-16">
@@ -120,7 +123,7 @@ export function LiveViewer({
         />
         <DetectionCanvas ref={detectionCanvasRef} />
         {displaySize.width > 0 && (
-          <ROICanvas width={displaySize.width} height={displaySize.height} cameraId={cameraId} />
+          <ROICanvas width={displaySize.width} height={displaySize.height} cameraId={cameraId} imageFit={imageFit} />
         )}
         {/* T-036: "activa" solo si de verdad está inspeccionando; si reconecta, "en pausa" */}
         {isInspectionRunning && !jobPaused && (
