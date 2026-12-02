@@ -16,7 +16,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Imagen', icon: Imagen, children: ['ROI'] },
   // { label: 'Comunicación cámara', icon: Camera, children: ['Diagnóstico', 'Trigger'] },
   { label: 'Entrenamiento', icon: Entrenamiento, children: ['Detección', 'Clasificación', 'Segmentación', 'OCR'] },
-  { label: 'Inspección', icon: Inspeccion, children: ['Medición', 'non'] },
+  { label: 'Inspección', icon: Inspeccion, children: ['Medición'] },
   { label: 'Resultados', icon: Resultados, children: [] },
   { label: 'Ayuda', icon: Ayuda, children: ['Manual de usuario', 'Contacto'] },
 ];

@@ -50,7 +50,7 @@ function ROIMenu({ cameraId, naturalWidth, naturalHeight }: {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={ROI_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
       {tab === 'Zonas de interés ROI' && (
         <ROICoordinatesPanel
@@ -70,7 +70,7 @@ function ClasificacionMenu() {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={CLASIFICACION_TABS} active={tab} onChange={setTab} />
       {tab === 'Detección' && (
-        <div className="text-[13px] text-[#6b7280]">Aquí va el panel de las detecciones</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aquí va el panel de las detecciones</div>
       )}
       {tab === 'Accuracy' && <AccuracyColorPanel />}
     </div>
@@ -84,7 +84,7 @@ function LocalizacionMenu() {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={LOCALIZACION_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
     </div>
   );
@@ -97,7 +97,7 @@ function OCRMenu() {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={OCR_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
     </div>
   );
@@ -119,6 +119,24 @@ export function MenuOptions({ cameraId, naturalWidth, naturalHeight, menuOptionS
       return <LocalizacionMenu />;
     case 'OCR':
       return <OCRMenu />;
+    case 'Medición':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Panel de medición (próximamente)
+        </div>
+      );
+    case 'Manual de usuario':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Manual de usuario (próximamente)
+        </div>
+      );
+    case 'Contacto':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Contacto (próximamente)
+        </div>
+      );
     default:
       return null;
   }
