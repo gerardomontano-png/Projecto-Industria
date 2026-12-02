@@ -405,8 +405,15 @@ async def serve_camera_stream(
     # OMC-21: PRIMER estado del ciclo de vida — "connecting". Se emite por el
     # mismo WebSocket, antes de adquirir la cámara. Después llegará "active" (si
     # la apertura funciona) o un aviso de "error" (si falla).
+    #
+    # Incluye `type: "state"` y `state: "connecting"` además de `stream_state`:
+    # el frontend reconoce `type`/`state`, y sin ellos interpretaba
+    # `connected: false` como un error. Con estos campos, el primer mensaje se
+    # lee como un cambio de estado, no como un fallo.
     await websocket.send_json(
         {
+            "type": "state",
+            "state": STATE_CONNECTING,
             "connected": False,
             "camera_id": public_id,
             "stream_state": STATE_CONNECTING,

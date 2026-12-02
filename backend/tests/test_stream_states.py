@@ -121,6 +121,22 @@ async def test_transicion_connecting_luego_active(manager, cameras):
     await manager.shutdown()
 
 
+async def test_el_primer_mensaje_incluye_type_y_state_para_el_frontend(manager, cameras):
+    # El frontend reconoce `type`/`state`; sin ellos leía `connected: false`
+    # como un error. El primer mensaje debe traer ambos, además de `stream_state`.
+    stream = _connect(manager)
+    await stream.frames(1)
+
+    primero = stream.ws.all_json_messages[0]
+    assert primero["type"] == "state"
+    assert primero["state"] == STATE_CONNECTING
+    assert primero["stream_state"] == STATE_CONNECTING
+    assert primero["connected"] is False
+
+    await stream.disconnect()
+    await manager.shutdown()
+
+
 async def test_transicion_connecting_luego_error_recuperable(manager, cameras):
     # Si la apertura de la cámara falla, la secuencia es connecting → error.
     cameras.fail_next = 1
