@@ -1,7 +1,8 @@
 import type { Camera, Job } from '../../types/index';
 import type { ApiModel } from '../../types';
 import { useCameraStream } from '../../hooks/useCameraStream';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveFrameStore } from '../../store/liveFrameStore';
 import { useROIStore } from '../../store/roiStore';
 import type { NormalizedROI } from '../../utils/roiUtils';
 import { nextSnapshot, type Snapshot } from '../../utils/roiSnapshot';
@@ -94,10 +95,27 @@ export function LiveViewer({
     [isLiveInference, job.modelId, inferenceRoi]
   );
 
-  const { canvasRef, detectionCanvasRef, displaySize, naturalSize, session, connectionState, retry } =
-    useCameraStream(cameraId, streamOptions);
-  
+  const {
+    canvasRef,
+    detectionCanvasRef,
+    displaySize,
+    naturalSize,
+    frameMetadata,
+    session,
+    connectionState,
+    retry,
+  } = useCameraStream(cameraId, streamOptions);
+        
   const imageFit = naturalSize ? computeContainFit(displaySize, naturalSize) : null;
+
+  // BUG-13: publica la metadata del frame visible (la misma que dibuja el overlay)
+  // para que el panel de resultados liste esas detecciones.
+  const publishFrame = useLiveFrameStore((s) => s.publish);
+  const resetFrame = useLiveFrameStore((s) => s.reset);
+  useEffect(() => {
+    publishFrame(isLiveInference, frameMetadata);
+  }, [publishFrame, isLiveInference, frameMetadata]);
+  useEffect(() => resetFrame, [resetFrame]);
 
   return (
     <div className="flex flex-col items-center gap-3 min-h-0 mt-16">

@@ -4,6 +4,7 @@
  * Funciones puras: se usan desde el Web Worker (frameDeserializer) y desde useInferenceStream.
  */
 import type {
+  DetectionsStatus,
   DetectionClassGroup,
   FrameMetadata,
   LocalizationDetection,
@@ -110,7 +111,24 @@ export function parseFrameMetadata(raw: unknown, sequence: number): FrameMetadat
       meta.image_height > 0
         ? { width: meta.image_width, height: meta.image_height }
         : null,
+    detectionsStatus: parseDetectionsStatus(meta.detections_status),
+    detectionsFromSequence: sequence,
   };
+}
+
+const KNOWN_STATUSES: readonly DetectionsStatus[] = [
+  'ok',
+  'skipped',
+  'busy',
+  'timeout',
+  'roi_out_of_frame',
+  'disabled',
+];
+
+/** `detections_status` del backend → DetectionsStatus; null si no viene */
+export function parseDetectionsStatus(raw: unknown): DetectionsStatus | null {
+  if (typeof raw !== 'string') return null;
+  return KNOWN_STATUSES.find((s) => s === raw) ?? 'unknown';
 }
 
 /**
