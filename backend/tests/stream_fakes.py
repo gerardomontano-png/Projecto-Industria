@@ -97,8 +97,20 @@ class FakeWebSocket:
         self.inbox.put_nowait({"type": "websocket.disconnect", "code": 1000})
 
     @property
-    def json_messages(self) -> list[dict]:
+    def all_json_messages(self) -> list[dict]:
+        """Todos los mensajes JSON, incluido el `connecting` inicial (OMC-21)."""
         return [data for kind, data in self.sent if kind == "json"]
+
+    @property
+    def json_messages(self) -> list[dict]:
+        # Oculta el aviso de ciclo de vida `connecting` (OMC-21) para que las
+        # pruebas existentes sigan viendo como primer mensaje la bienvenida o el
+        # rechazo. Las pruebas que validan `connecting` usan `all_json_messages`.
+        return [
+            data
+            for kind, data in self.sent
+            if kind == "json" and data.get("stream_state") != "connecting"
+        ]
 
     @property
     def frames(self) -> list[tuple[dict, int]]:

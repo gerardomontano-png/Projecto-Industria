@@ -13,6 +13,33 @@ from app.core.config import get_settings
 
 
 @pytest.fixture(autouse=True)
+def _saltar_connecting_en_tests_ws(monkeypatch):
+    """
+    OMC-21: el stream emite ahora `connecting` como PRIMER mensaje del WebSocket.
+    Las pruebas existentes esperan que el primer `receive_json()` sea la
+    bienvenida (o el rechazo), no el `connecting`. En vez de tocar decenas de
+    pruebas, aquí se envuelve `receive_json()` del cliente de prueba para que
+    descarte de forma transparente ese primer `connecting` y entregue el
+    siguiente mensaje. Las pruebas que validan explícitamente el `connecting`
+    (ver test_stream_states.py) usan el socket falso y `all_json_messages`, así
+    que no pasan por aquí.
+    """
+    try:
+        from starlette.testclient import WebSocketTestSession
+    except Exception:
+        return
+    original = WebSocketTestSession.receive_json
+
+    def receive_json(self, mode: str = "text"):
+        data = original(self, mode)
+        if isinstance(data, dict) and data.get("stream_state") == "connecting":
+            return original(self, mode)
+        return data
+
+    monkeypatch.setattr(WebSocketTestSession, "receive_json", receive_json)
+
+
+@pytest.fixture(autouse=True)
 def _clear_settings_cache():
     """
     Limpia el caché de `get_settings()` antes y después de cada prueba.

@@ -107,6 +107,8 @@ def esperar_fin(ws) -> tuple[dict, int]:
         mensaje = ws.receive()
         if mensaje.get("text"):
             datos = json.loads(mensaje["text"])
+            if datos.get("stream_state") == "connecting":
+                continue  # OMC-21: ignora el aviso inicial de connecting
             cierre = ws.receive()
             return datos, cierre["code"]
 

@@ -26,6 +26,12 @@ Ciclo de vida (M07): cada cliente consume el slot que recibió al conectarse.
 Si un operador detiene la sesión, lo desconecta o el servicio se apaga, ese
 slot se cierra con el código de la causa y aquí se traduce en el mensaje y el
 código de cierre que recibe el cliente (ver CLOSE_CODES).
+
+Estado de ciclo de vida (OMC-21): por el MISMO WebSocket se emite, como primer
+mensaje, el estado `connecting`; luego `active` al quedar lista la cámara, o un
+aviso de cierre con su `stream_state` (stopped / disconnected / error) si falla.
+Cada aviso de cierre lleva además `recoverable`, que indica si el cliente puede
+reintentar (ver stream_states.py).
 """
 
 from __future__ import annotations
@@ -52,6 +58,12 @@ from app.services.redaction import redact_source, redact_text
 from app.services.roi_contract import ROIValidationError
 from app.services.stream_control import RoiConfig, RoiOutOfFrame, StreamControl, roi_to_dict
 from app.services.stream_protocol import encode_ws_message
+from app.services.stream_states import (
+    STATE_ACTIVE,
+    STATE_CONNECTING,
+    is_recoverable,
+    state_for_cause,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +122,8 @@ async def _notify_and_close(
             {
                 "connected": False,
                 "camera_id": camera_id,
+                "stream_state": state_for_cause(error),
+                "recoverable": is_recoverable(error),
                 "error": error,
                 "description": description,
             }
@@ -371,6 +385,9 @@ async def serve_camera_stream(
     Si no hay sesión iniciada, la conexión la inicia y al desconectarse la
     cierra. Si un operador la inició antes, la cámara sigue abierta al salir.
 
+    Ciclo de vida (OMC-21): primero se emite `connecting`; luego `active` al
+    quedar lista la cámara, o un aviso de error si la apertura falla.
+
     Códigos de cierre:
     - 1000 — cierre normal: cliente desconectado, sesión detenida o expulsión
              por operador, sin cámara o cámara sin frames.
@@ -384,6 +401,26 @@ async def serve_camera_stream(
     # La cámara se abre con la fuente real; al cliente solo le llega la versión
     # sin credenciales (M12).
     public_id = redact_source(camera_id)
+
+    # OMC-21: PRIMER estado del ciclo de vida — "connecting". Se emite por el
+    # mismo WebSocket, antes de adquirir la cámara. Después llegará "active" (si
+    # la apertura funciona) o un aviso de "error" (si falla).
+    #
+    # Incluye `type: "state"` y `state: "connecting"` además de `stream_state`:
+    # el frontend reconoce `type`/`state`, y sin ellos interpretaba
+    # `connected: false` como un error. Con estos campos, el primer mensaje se
+    # lee como un cambio de estado, no como un fallo.
+    await websocket.send_json(
+        {
+            "type": "state",
+            "state": STATE_CONNECTING,
+            "connected": False,
+            "camera_id": public_id,
+            "stream_state": STATE_CONNECTING,
+            "error": None,
+            "description": "Conectando con la cámara…",
+        }
+    )
 
     try:
         session = await manager.acquire(camera_id, client_id)
@@ -407,6 +444,7 @@ async def serve_camera_stream(
                 "camera_id": public_id,
                 "client_id": client_id,
                 "state": manager.state.value,
+                "stream_state": STATE_ACTIVE,
                 "started_by": session.started_by.value,
                 "error": None,
                 "description": ready_description,
