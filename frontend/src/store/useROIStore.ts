@@ -29,7 +29,6 @@ export const useRoiStore = create<ROIState>((set, get) => ({
         set({isLoading: true, error: null});
         try {
             const rois = await roiApi.getAll(cameraId);
-            console.log('[ROI] fetchRois -> rects normalizados:', rois.map(r => ({ id: r.id, rect: r.rect })));
             set({rois, isLoading: false});
         } catch (error) {
             set({error: (error as Error).message, isLoading: false});
@@ -39,7 +38,6 @@ export const useRoiStore = create<ROIState>((set, get) => ({
     addRoi: async (roi) => {
         try{
             const created = await roiApi.create(roi);
-            console.log('[ROI] addRoi -> rect normalizado creado:', created.id, created.rect);
             set(s => ({rois: [...s.rois, created]}));
         } catch {
             set({error: "No se pudo guardar el ROI", isLoading: false });
@@ -47,7 +45,6 @@ export const useRoiStore = create<ROIState>((set, get) => ({
     },
 
     updateRect: async (id, rect) => {
-        console.log('[ROI] updateRect -> rect normalizado enviado:', id, rect);
         set(s => ({
             rois: s.rois.map(r => r.id === id ? {...r, rect} : r),
         }));

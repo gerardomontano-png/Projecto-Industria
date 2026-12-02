@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AccuracyColorPanel } from './AccuracyColorPanel';
 import { ROICoordinatesPanel } from './ROICoordinatesPanel';
+import { LiveFrameDetections } from './ResultsHistoryPanel';
 
 interface MenuOptionsProps {
   cameraId: string;
@@ -69,8 +70,11 @@ function ClasificacionMenu() {
   return (
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={CLASIFICACION_TABS} active={tab} onChange={setTab} />
+      {/* BUG-13: mismas detecciones del frame visible que el overlay y el panel "Frames" */}
       {tab === 'Detección' && (
-        <div className="text-[13px] text-[#6b7280]">Aquí va el panel de las detecciones</div>
+        <div className="flex flex-col gap-2.5 max-h-80 overflow-y-auto">
+          <LiveFrameDetections testIdPrefix="detection-tab" />
+        </div>
       )}
       {tab === 'Accuracy' && <AccuracyColorPanel />}
     </div>

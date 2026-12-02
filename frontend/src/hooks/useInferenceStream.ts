@@ -18,6 +18,7 @@ import {
 } from '../store/inferenceConnectionStore';
 import type { WebSocketConnectionState } from './useCameraStream';
 import { parseFrameMetadata, splitFrameMessage } from '../utils/frameMetadata';
+import { createDetectionHold } from '../utils/detectionHold';
 import { WS_URL } from '../config';
 import {
   flushLiveInferenceFrame,
@@ -117,6 +118,8 @@ export function useInferenceStream(
     let downSince: number | null = null;
     let lastStatus: StreamSessionStatus = CONNECTING_STATUS;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    // Frames 'skipped'/'busy'/'timeout' muestran la última inferencia válida (sin parpadeo)
+    const detectionHold = createDetectionHold();
     // T-035: esta ejecución publica en el store con su propio id de dueño
     const connection = useInferenceConnectionStore.getState();
     const owner = nextConnectionOwner('inference');
@@ -140,6 +143,7 @@ export function useInferenceStream(
       socket.onopen = () => {
         if (disposed) return;
         openedAt = Date.now();
+        detectionHold.reset();
         setIsConnected(true);
         setConnectionState('connected');
         setError(null);
@@ -173,7 +177,7 @@ export function useInferenceStream(
         if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
         const url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
         prevUrlRef.current = url;
-        setCurrent({ url, metadata });
+        setCurrent({ url, metadata: detectionHold.apply(metadata) });
       };
 
       socket.onerror = () => {
