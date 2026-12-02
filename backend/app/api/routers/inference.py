@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, File, Query, UploadFile, WebSocket
 
 from app.api.http_errors import to_http_error as _http_error
@@ -23,6 +25,11 @@ from app.services.stream_runner import INFERENCE_TIMEOUT_S, serve_camera_stream
 router = APIRouter(tags=["inference"])
 
 
+def _elapsed_ms(start: float) -> float:
+    """Milisegundos transcurridos desde `start` (time.perf_counter()), redondeados."""
+    return round((time.perf_counter() - start) * 1000.0, 3)
+
+
 @router.get("/models", response_model=list[ModelInfo])
 def list_models() -> list[dict]:
     # Además de cada modelo, informa si el motor está listo, apagado o en error.
@@ -44,7 +51,9 @@ async def localization(
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
+        inicio = time.perf_counter()
         selected, detections = inference_service.localize(cropped, model_id, conf, iou, offset)
+        latency_ms = _elapsed_ms(inicio)
         height, width = frame.shape[:2]
         return {
             "model_id": selected,
@@ -52,6 +61,7 @@ async def localization(
             "image_height": height,
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
+            "latency_ms": latency_ms,
             "detections": detections,
         }
     except Exception as exc:
@@ -72,11 +82,14 @@ async def classification(
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, _ = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
+        inicio = time.perf_counter()
         selected, predictions = inference_service.classify(cropped, model_id, top_k)
+        latency_ms = _elapsed_ms(inicio)
         return {
             "model_id": selected,
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
+            "latency_ms": latency_ms,
             "predictions": predictions,
         }
     except Exception as exc:
@@ -96,11 +109,14 @@ async def ocr(
     try:
         frame = decode_image(await image.read())
         cropped, roi_value, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
+        inicio = time.perf_counter()
         selected, results = inference_service.ocr(cropped, model_id, offset)
+        latency_ms = _elapsed_ms(inicio)
         return {
             "model_id": selected,
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
+            "latency_ms": latency_ms,
             "results": results,
         }
     except Exception as exc:
@@ -124,6 +140,7 @@ async def anomaly(
         reference = decode_image(await reference_image.read())
         cropped, roi_value, offset = resolve_roi_absolute(frame, x1, y1, x2, y2, clamp=clamp)
         reference_cropped, _, _ = resolve_roi_absolute(reference, x1, y1, x2, y2, clamp=clamp)
+        inicio = time.perf_counter()
         selected, score, regions = inference_service.anomaly_reference(
             cropped,
             reference_cropped,
@@ -131,10 +148,12 @@ async def anomaly(
             difference_threshold,
             offset,
         )
+        latency_ms = _elapsed_ms(inicio)
         return {
             "model_id": selected,
             "roi": roi_value,
             "roi_points": roi_points_from_xywh(roi_value),
+            "latency_ms": latency_ms,
             "anomaly_score": score,
             "regions": regions,
         }
