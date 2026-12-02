@@ -3,10 +3,18 @@ import { useEffect, useRef } from 'react';
 import { useROIStore } from '../../store/roiStore';
 import type { StoredROI } from '../../store/roiStore';
 
+interface ContainFit{
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}
+
 interface ROICanvasProps {
   width: number;
   height: number;
   cameraId: string;
+  imageFit: ContainFit;
 }
 
 const HANDLE_SIZE = 8;
@@ -242,18 +250,31 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [deleteRoi, undo, redo]);
 
-  function toNorm(e: React.MouseEvent<HTMLCanvasElement>): { nx: number; ny: number } {
+  function toNorm(e: React.MouseEvent<HTMLCanvasElement>, fit?:ContainFit): { nx: number; ny: number } {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+
+    if(fit){
+      //Se clampea al área real de la imagen de la cámara y se normaliza dentro de ella
+      const clampedX = Math.max(fit.dx, Math.min(fit.dx + fit.dw, clientX));
+      const clampedY = Math.max(fit.dy, Math.min(fit.dy + fit.dh, clientY));
+      return {
+        nx: (clampedX - fit.dx) / fit.dw, 
+        ny: (clampedY - fit.dy) / fit.dh
+      }
+    }
+
     return {
-      nx: (e.clientX - rect.left) / rect.width,
-      ny: (e.clientY - rect.top) / rect.height,
+      nx: clientX / rect.width,
+      ny: clientY / rect.height,
     };
   }
 
-  function onMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
+  function onMouseDown(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit ) {
     if (e.button !== 0) return;
-    const { nx, ny } = toNorm(e);
+    const { nx, ny } = toNorm(e, imageFit);
     const canvas = canvasRef.current!;
     const w = canvas.width;
     const h = canvas.height;
@@ -300,11 +321,11 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     previewRef.current = { x: nx, y: ny, width: 0, height: 0 };
   }
 
-  function onMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
+  function onMouseMove(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit) {
     const drag = dragRef.current;
     if (drag.kind === 'none') return;
 
-    const { nx, ny } = toNorm(e);
+    const { nx, ny } = toNorm(e, imageFit);
     const canvas = canvasRef.current!;
 
     if (drag.kind === 'drawing') {
@@ -372,22 +393,33 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     }
   }
 
-  function onMouseUp(e: React.MouseEvent<HTMLCanvasElement>) {
+  function onMouseUp(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit) {
     const drag = dragRef.current;
     const canvas = canvasRef.current!;
 
     if (drag.kind === 'drawing') {
       const { nx, ny } = toNorm(e);
-      const x = Math.min(drag.startNx, nx);
-      const y = Math.min(drag.startNy, ny);
-      const w = Math.abs(nx - drag.startNx);
-      const h = Math.abs(ny - drag.startNy);
+
+      // Clampear al rango [0, 1] para que nunca salga fuera de la imagen
+      const rawX = Math.min(drag.startNx, nx);
+      const rawY = Math.min(drag.startNy, ny);
+      const rawW = Math.abs(nx - drag.startNx);
+      const rawH = Math.abs(ny - drag.startNy);
+
+      const x = Math.max(0, Math.min(1, rawX));
+      const y = Math.max(0, Math.min(1, rawY));
+      const width  = Math.max(0, Math.min(1 - x, rawW));
+      const height = Math.max(0, Math.min(1 - y, rawH));
 
       previewRef.current = null;
 
-      // Solo crea el ROI si supera el tamaño mínimo en ambas dimensiones
-      if (w * canvas.width > MIN_PX && h * canvas.height > MIN_PX) {
-        addRoi({ cameraId, label: 'ROI', x, y, width: w, height: h, isEnabled: true });
+      if (width * canvas.width > MIN_PX && height * canvas.height > MIN_PX) {
+        console.log('ROI a guardar:', { x, y, width, height });
+        console.assert(x >= 0 && x <= 1, 'x fuera de rango');
+        console.assert(y >= 0 && y <= 1, 'y fuera de rango');
+        console.assert(width > 0 && x + width <= 1, 'width inválido');
+        console.assert(height > 0 && y + height <= 1, 'height inválido');
+        addRoi({ cameraId, label: 'ROI', x, y, width, height, isEnabled: true });
       } else {
         redrawCanvas(canvas, rois, selectedId, cameraId, null);
       }

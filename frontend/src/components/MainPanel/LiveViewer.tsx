@@ -14,6 +14,7 @@ import { DetectionCanvas } from './DetectionCanvas';
 import { StreamSessionNotice } from './StreamSessionNotice';
 import { useJobStore } from '../../store/jobStore';
 import { retryJob } from '../../store/jobErrorBridge';
+import { computeContainFit } from '../../utils/bboxTransform';
 
 interface LiveViewerProps {
   camera: Camera;
@@ -104,6 +105,8 @@ export function LiveViewer({
     connectionState,
     retry,
   } = useCameraStream(cameraId, streamOptions);
+        
+  const imageFit = naturalSize ? computeContainFit(displaySize, naturalSize) : null;
 
   // BUG-13: publica la metadata del frame visible (la misma que dibuja el overlay)
   // para que el panel de resultados liste esas detecciones.
@@ -138,7 +141,7 @@ export function LiveViewer({
         />
         <DetectionCanvas ref={detectionCanvasRef} />
         {displaySize.width > 0 && (
-          <ROICanvas width={displaySize.width} height={displaySize.height} cameraId={cameraId} />
+          <ROICanvas width={displaySize.width} height={displaySize.height} cameraId={cameraId} imageFit={imageFit} />
         )}
         {/* T-036: "activa" solo si de verdad está inspeccionando; si reconecta, "en pausa" */}
         {isInspectionRunning && !jobPaused && (

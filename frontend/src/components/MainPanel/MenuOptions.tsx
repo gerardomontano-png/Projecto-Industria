@@ -29,8 +29,8 @@ function TabBar({
           onClick={() => onChange(tab)}
           className={`px-4 py-0.5 rounded-3xl text-[13px] transition-colors cursor-pointer ${
             active === tab
-              ? 'bg-[#393939] text-white shadow-sm'
-              : 'text-[#393939] hover:text-[#393939]'
+              ? 'bg-[#393939] dark:bg-[#2d2d2d] text-white shadow-sm'
+              : 'text-[#393939] dark:text-white hover:text-[#393939] dark:hover:text-[#eaeaea]'
           }`}
         >
           {tab}
@@ -51,7 +51,7 @@ function ROIMenu({ cameraId, naturalWidth, naturalHeight }: {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={ROI_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
       {tab === 'Zonas de interés ROI' && (
         <ROICoordinatesPanel
@@ -88,7 +88,7 @@ function LocalizacionMenu() {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={LOCALIZACION_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
     </div>
   );
@@ -101,7 +101,7 @@ function OCRMenu() {
     <div className="flex flex-col gap-3 w-5/6">
       <TabBar tabs={OCR_TABS} active={tab} onChange={setTab} />
       {tab === 'Imagen de referencia' && (
-        <div className="text-[13px] text-[#6b7280]">Aqui va ir donde se va a subir la imagen de referencia</div>
+        <div className="text-[13px] text-[#6b7280] dark:text-white">Aqui va ir donde se va a subir la imagen de referencia</div>
       )}
     </div>
   );
@@ -123,6 +123,24 @@ export function MenuOptions({ cameraId, naturalWidth, naturalHeight, menuOptionS
       return <LocalizacionMenu />;
     case 'OCR':
       return <OCRMenu />;
+    case 'Medición':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Panel de medición (próximamente)
+        </div>
+      );
+    case 'Manual de usuario':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Manual de usuario (próximamente)
+        </div>
+      );
+    case 'Contacto':
+      return (
+        <div className="text-[13px] text-[#6b7280] dark:text-white">
+          Contacto (próximamente)
+        </div>
+      );
     default:
       return null;
   }
