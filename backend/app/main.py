@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.api.middleware import MaxBodySizeMiddleware
-from app.api.routers import health, inference
+from app.api.routers import health, inference, similarity
 from app.api.routers import stream, cameras
 from app.services.camera_session_manager import camera_session_manager
 from app.services.inference_lifecycle import inference_lifecycle
@@ -116,6 +116,9 @@ def create_app() -> FastAPI:
 
     # Rutas de inferencia del modelo de machine learning
     app.include_router(inference.router)
+
+    # Similitud contra un producto modelo (golden sample)
+    app.include_router(similarity.router)
 
     # Gestión de cámaras (REST) y streaming en tiempo real (WebSocket)
     app.include_router(cameras.router)
