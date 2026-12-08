@@ -19,6 +19,7 @@ from app.db.repositories.detection import (
     DetectionEventRepository,
     DetectionRepository,
 )
+from app.db.repositories.inspection_program import InspectionProgramRepository
 from app.db.repositories.run import ProcessingRunRepository
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "ProcessingRunRepository",
     "DetectionEventRepository",
     "DetectionRepository",
+    "InspectionProgramRepository",
 ]
