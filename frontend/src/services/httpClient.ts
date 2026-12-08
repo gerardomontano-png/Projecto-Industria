@@ -47,6 +47,9 @@ function httpMessage(status: number, data: unknown): string {
   if (status >= 500) return 'Error interno del servidor. Inténtalo más tarde.';
   const detail = (data as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string' && detail) return detail;
+  // detail estructurado (p. ej. ROI inválida: { error, message, field })
+  const message = (detail as { message?: unknown } | null)?.message;
+  if (typeof message === 'string' && message) return message;
   return 'La solicitud no es válida.';
 }
 

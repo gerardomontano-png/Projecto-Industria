@@ -2,19 +2,19 @@
 import { useEffect, useRef } from 'react';
 import { useROIStore } from '../../store/roiStore';
 import type { StoredROI } from '../../store/roiStore';
-
-interface ContainFit{
-  dx: number;
-  dy: number;
-  dw: number;
-  dh: number;
-}
+import {
+  fullCanvasArea,
+  imageNormToCanvasRect,
+  pointToImageNorm,
+  type ImageArea,
+} from '../../utils/roiCanvasGeometry';
 
 interface ROICanvasProps {
   width: number;
   height: number;
   cameraId: string;
-  imageFit: ContainFit;
+  /** Dónde está la imagen dentro del canvas (letterbox). null mientras no hay frame. */
+  imageFit: ImageArea | null;
 }
 
 const HANDLE_SIZE = 8;
@@ -65,22 +65,18 @@ function redrawCanvas(
   rois: StoredROI[],
   selectedId: string | null,
   cameraId: string,
-  previewRect: NormRect | null
+  previewRect: NormRect | null,
+  area: ImageArea
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const w = canvas.width;
-  const h = canvas.height;
 
-  ctx.clearRect(0, 0, w, h);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const visible = rois.filter((r) => r.cameraId === cameraId);
 
   for (const roi of visible) {
-    const px = roi.x * w;
-    const py = roi.y * h;
-    const pw = roi.width * w;
-    const ph = roi.height * h;
+    const { x: px, y: py, width: pw, height: ph } = imageNormToCanvasRect(roi, area);
     const isSelected = roi.id === selectedId;
 
     // Relleno de la zona
@@ -128,10 +124,7 @@ function redrawCanvas(
 
   // Vista previa mientras se dibuja un ROI nuevo
   if (previewRect) {
-    const px = previewRect.x * w;
-    const py = previewRect.y * h;
-    const pw = previewRect.width * w;
-    const ph = previewRect.height * h;
+    const { x: px, y: py, width: pw, height: ph } = imageNormToCanvasRect(previewRect, area);
     ctx.strokeStyle = '#2f6fe4';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 3]);
@@ -175,7 +168,16 @@ type DragMode =
 // ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
-export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
+export function ROICanvas({ width, height, cameraId, imageFit }: ROICanvasProps) {
+  // BUG-21: el mouse y el dibujo usan el área de la imagen, no el canvas con franjas
+  const areaDx = imageFit?.dx ?? 0;
+  const areaDy = imageFit?.dy ?? 0;
+  const areaDw = imageFit?.dw ?? width;
+  const areaDh = imageFit?.dh ?? height;
+  const area: ImageArea = imageFit
+    ? { dx: areaDx, dy: areaDy, dw: areaDw, dh: areaDh }
+    : fullCanvasArea(width, height);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<DragMode>({ kind: 'none' });
   const previewRef = useRef<NormRect | null>(null);
@@ -200,15 +202,25 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     if (!canvas) return;
     canvas.width = width;
     canvas.height = height;
-    redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current);
-  }, [width, height, cameraId, rois, selectedId]);
+    redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current, {
+      dx: areaDx,
+      dy: areaDy,
+      dw: areaDw,
+      dh: areaDh,
+    });
+  }, [width, height, cameraId, rois, selectedId, areaDx, areaDy, areaDw, areaDh]);
 
   // Redibuja el canvas cuando cambian los ROIs o la selección
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current);
-  }, [rois, selectedId, cameraId]);
+    redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current, {
+      dx: areaDx,
+      dy: areaDy,
+      dw: areaDw,
+      dh: areaDh,
+    });
+  }, [rois, selectedId, cameraId, areaDx, areaDy, areaDw, areaDh]);
 
   // Atajos de teclado para eliminar, deshacer y rehacer cambios
   useEffect(() => {
@@ -250,34 +262,15 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [deleteRoi, undo, redo]);
 
-  function toNorm(e: React.MouseEvent<HTMLCanvasElement>, fit?:ContainFit): { nx: number; ny: number } {
+  function toNorm(e: React.MouseEvent<HTMLCanvasElement>): { nx: number; ny: number } {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
-    const clientX = e.clientX - rect.left;
-    const clientY = e.clientY - rect.top;
-
-    if(fit){
-      //Se clampea al área real de la imagen de la cámara y se normaliza dentro de ella
-      const clampedX = Math.max(fit.dx, Math.min(fit.dx + fit.dw, clientX));
-      const clampedY = Math.max(fit.dy, Math.min(fit.dy + fit.dh, clientY));
-      return {
-        nx: (clampedX - fit.dx) / fit.dw, 
-        ny: (clampedY - fit.dy) / fit.dh
-      }
-    }
-
-    return {
-      nx: clientX / rect.width,
-      ny: clientY / rect.height,
-    };
+    return pointToImageNorm(e.clientX - rect.left, e.clientY - rect.top, area);
   }
 
-  function onMouseDown(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit ) {
+  function onMouseDown(e: React.MouseEvent<HTMLCanvasElement>) {
     if (e.button !== 0) return;
-    const { nx, ny } = toNorm(e, imageFit);
-    const canvas = canvasRef.current!;
-    const w = canvas.width;
-    const h = canvas.height;
+    const { nx, ny } = toNorm(e);
 
     const cameraRois = rois.filter((r) => r.cameraId === cameraId);
 
@@ -285,7 +278,8 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     if (selectedId) {
       const selRoi = cameraRois.find((r) => r.id === selectedId);
       if (selRoi) {
-        const handle = hitTestHandle(selRoi, nx, ny, w, h);
+        // El tamaño de los manejadores se mide sobre la imagen, que es donde se dibujan
+        const handle = hitTestHandle(selRoi, nx, ny, area.dw, area.dh);
         if (handle !== null) {
           dragRef.current = {
             kind: 'resizing',
@@ -321,11 +315,11 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     previewRef.current = { x: nx, y: ny, width: 0, height: 0 };
   }
 
-  function onMouseMove(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit) {
+  function onMouseMove(e: React.MouseEvent<HTMLCanvasElement>) {
     const drag = dragRef.current;
     if (drag.kind === 'none') return;
 
-    const { nx, ny } = toNorm(e, imageFit);
+    const { nx, ny } = toNorm(e);
     const canvas = canvasRef.current!;
 
     if (drag.kind === 'drawing') {
@@ -334,7 +328,7 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
       const w = Math.abs(nx - drag.startNx);
       const h = Math.abs(ny - drag.startNy);
       previewRef.current = { x, y, width: w, height: h };
-      redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current);
+      redrawCanvas(canvas, rois, selectedId, cameraId, previewRef.current, area);
       return;
     }
 
@@ -393,7 +387,7 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
     }
   }
 
-  function onMouseUp(e: React.MouseEvent<HTMLCanvasElement>, imageFit?:ContainFit) {
+  function onMouseUp(e: React.MouseEvent<HTMLCanvasElement>) {
     const drag = dragRef.current;
     const canvas = canvasRef.current!;
 
@@ -413,15 +407,11 @@ export function ROICanvas({ width, height, cameraId }: ROICanvasProps) {
 
       previewRef.current = null;
 
-      if (width * canvas.width > MIN_PX && height * canvas.height > MIN_PX) {
-        console.log('ROI a guardar:', { x, y, width, height });
-        console.assert(x >= 0 && x <= 1, 'x fuera de rango');
-        console.assert(y >= 0 && y <= 1, 'y fuera de rango');
-        console.assert(width > 0 && x + width <= 1, 'width inválido');
-        console.assert(height > 0 && y + height <= 1, 'height inválido');
+      // El tamaño mínimo se mide en px de la imagen dibujada (BUG-23: sin logs en producción)
+      if (width * area.dw > MIN_PX && height * area.dh > MIN_PX) {
         addRoi({ cameraId, label: 'ROI', x, y, width, height, isEnabled: true });
       } else {
-        redrawCanvas(canvas, rois, selectedId, cameraId, null);
+        redrawCanvas(canvas, rois, selectedId, cameraId, null, area);
       }
     } else if (drag.kind === 'moving' || drag.kind === 'resizing') {
       pushHistory();

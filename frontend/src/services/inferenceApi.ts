@@ -18,8 +18,10 @@ import type {
  * Contrato de POST /inference/* verificado contra el backend real corriendo en
  * 127.0.0.1:8000 (no hay OpenAPI, esto se probó con curl):
  * - "image", "model_id" y "reference_image" (anomaly) van en el multipart/form-data.
- * - "roi" va como QUERY PARAM (string "x,y,width,height"), NO como campo del form
- *   (si se manda por form-data el backend lo ignora y responde roi:null).
+ * - La ROI va como QUERY PARAMS absolutos x1, y1, x2, y2 en píxeles de la imagen
+ *   (contrato de OMC-48). El formato anterior "roi=x,y,width,height" el backend ya no lo
+ *   lee y lo ignora en silencio: analizaba la imagen completa (BUG-24).
+ * - Una ROI inválida responde 400 con detail = { error, message, field } (BUG-29).
  * - /inference/anomaly confirmado 200: { task, model_id, roi, anomaly_score, regions }.
  * localization/classification/ocr siguen sin backend instalado (503), así que su shape
  * 200 se infiere por analogía con el envelope de anomaly; ajustar aquí si difiere.
@@ -43,9 +45,19 @@ function buildFormData(image: File, modelId: string): FormData {
   return form;
 }
 
-function roiParams(roi?: InferenceRoi): { params?: { roi: string } } {
+interface RoiQueryParams {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** ROI en píxeles (x, y, ancho, alto) → esquinas absolutas que espera el backend. */
+export function roiParams(roi?: InferenceRoi): { params?: RoiQueryParams } {
   if (!roi) return {};
-  return { params: { roi: `${roi.x},${roi.y},${roi.width},${roi.height}` } };
+  return {
+    params: { x1: roi.x, y1: roi.y, x2: roi.x + roi.width, y2: roi.y + roi.height },
+  };
 }
 
 /** Traduce los errores documentados (503/400/422) a un mensaje legible en español. */
@@ -68,6 +80,13 @@ export function parseInferenceError(err: unknown): string {
     if (status === 503) return `Modelo no disponible: ${body.detail}`;
     if (status === 400) return `Solicitud inválida: ${body.detail}`;
     return body.detail;
+  }
+
+  // Contrato de ROI (OMC-48): detail = { error, message, field }
+  const structured = (data as { detail?: { message?: unknown } } | null)?.detail;
+  if (structured && typeof structured === 'object' && typeof structured.message === 'string') {
+    if (status === 400) return `Solicitud inválida: ${structured.message}`;
+    return structured.message;
   }
 
   return 'Ocurrió un error inesperado al ejecutar la inferencia.';
