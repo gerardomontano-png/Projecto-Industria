@@ -420,7 +420,7 @@ class InspectionProgram(Base):
         back_populates="program",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="(InspectionProgramImage.kind, InspectionProgramImage.position)",
+        order_by=lambda: (InspectionProgramImage.kind, InspectionProgramImage.position),
     )
 
     __table_args__ = (
@@ -432,7 +432,8 @@ class InspectionProgram(Base):
         ),
         CheckConstraint(
             "(roi_x1 IS NULL AND roi_y1 IS NULL AND roi_x2 IS NULL AND roi_y2 IS NULL) OR "
-            "(roi_x1 >= 0 AND roi_y1 >= 0 AND roi_x2 > roi_x1 AND roi_y2 > roi_y1)",
+            "(roi_x1 IS NOT NULL AND roi_y1 IS NOT NULL AND roi_x2 IS NOT NULL AND roi_y2 IS NOT NULL "
+            "AND roi_x1 >= 0 AND roi_y1 >= 0 AND roi_x2 > roi_x1 AND roi_y2 > roi_y1)",
             name="roi_complete_and_valid",
         ),
         CheckConstraint("calib_samples >= 0", name="calib_samples_non_negative"),

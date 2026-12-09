@@ -38,7 +38,7 @@ def upgrade() -> None:
     sa.Column('calib_samples', sa.Integer(), nullable=False),
     sa.Column('created_at', UTCDateTime(), nullable=False),
     sa.Column('updated_at', UTCDateTime(), nullable=False),
-    sa.CheckConstraint('(roi_x1 IS NULL AND roi_y1 IS NULL AND roi_x2 IS NULL AND roi_y2 IS NULL) OR (roi_x1 >= 0 AND roi_y1 >= 0 AND roi_x2 > roi_x1 AND roi_y2 > roi_y1)', name=op.f('ck_inspection_programs_roi_complete_and_valid')),
+    sa.CheckConstraint('(roi_x1 IS NULL AND roi_y1 IS NULL AND roi_x2 IS NULL AND roi_y2 IS NULL) OR (roi_x1 IS NOT NULL AND roi_y1 IS NOT NULL AND roi_x2 IS NOT NULL AND roi_y2 IS NOT NULL AND roi_x1 >= 0 AND roi_y1 >= 0 AND roi_x2 > roi_x1 AND roi_y2 > roi_y1)', name=op.f('ck_inspection_programs_roi_complete_and_valid')),
     sa.CheckConstraint('calib_samples >= 0', name=op.f('ck_inspection_programs_calib_samples_non_negative')),
     sa.CheckConstraint('length(trim(camera_id)) > 0', name=op.f('ck_inspection_programs_camera_id_not_blank')),
     sa.CheckConstraint('length(trim(name)) > 0', name=op.f('ck_inspection_programs_name_not_blank')),
