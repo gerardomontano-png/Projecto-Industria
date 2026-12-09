@@ -26,6 +26,8 @@ export const queryKeys = {
   cameras: ['cameras'],
   models: ['models'],
   lastInferenceEvent: ['lastInferenceEvent'],
+  inspectionPrograms: ['inspectionPrograms'],
+  activeInspectionProgram: ['inspectionPrograms', 'active'],
 } as const;
 
 export const queryClient = new QueryClient({
