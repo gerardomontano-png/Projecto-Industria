@@ -212,6 +212,18 @@ async def replace_images(
         raise _http_error(exc) from exc
 
 
+@router.post("/{program_id}/good-samples", summary="Agregar una foto de producto bueno y recalibrar")
+async def add_good_sample(
+    program_id: str,
+    image: UploadFile = File(..., description="Foto de producto bueno, p. ej. capturada de la cámara."),
+    session: Session = Depends(get_session),
+) -> dict:
+    try:
+        return _serialize(programs.add_good_sample(session, program_id, await _uploaded(image)))
+    except Exception as exc:
+        raise _http_error(exc) from exc
+
+
 @router.get("/{program_id}/images/{image_id}", summary="Descargar una foto del programa")
 def get_image(program_id: str, image_id: str, session: Session = Depends(get_session)) -> Response:
     try:
