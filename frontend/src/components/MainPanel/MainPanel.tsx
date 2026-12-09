@@ -11,6 +11,7 @@ import { useToastStore } from '../../store/toastStore';
 import { useInferenceConnectionStore } from '../../store/inferenceConnectionStore';
 import { JOB_TOAST_KEY, startJobErrorBridge } from '../../store/jobErrorBridge';
 import { validateJobStart } from '../../utils/jobErrors';
+import { useActiveInspectionProgram } from '../../hooks/useInspectionPrograms';
 
 const FALLBACK_CAMERA: Camera = {
   id: '0',
@@ -89,11 +90,19 @@ function MainPanel() {
     ? apiCameraToCamera(activeApiCamera, hasSignal ? 'connected' : 'disconnected')
     : { ...FALLBACK_CAMERA, status: hasSignal ? 'connected' : 'disconnected', isActive: hasSignal };
 
+  const activeProgram = useActiveInspectionProgram();
+
   const toggleInspection = () => {
     const toasts = useToastStore.getState();
     if (job.status === 'running') {
       stopJob();
       toasts.dismissByKey(JOB_TOAST_KEY);
+      return;
+    }
+    // Con un producto modelo activo la inspección es por similitud: no requiere modelo YOLO
+    if (activeProgram) {
+      toasts.dismissByKey(JOB_TOAST_KEY);
+      startJob(effectiveCameraId, effectiveModelId);
       return;
     }
     // T-036: se valida antes de arrancar; si algo falta, no inicia y se avisa qué corregir
