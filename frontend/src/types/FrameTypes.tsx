@@ -47,6 +47,52 @@ export interface RawFrameMetadata {
      * la mayoría llegan como 'skipped' con detections = [], lo que NO significa "sin objetos".
      */
     detections_status?: string;
+    /** /ws/similarity-stream: comparación de la ROI contra el producto modelo (solo frames inferidos) */
+    similarity?: RawSimilarityReading;
+}
+
+/** `similarity` tal como llega por la red (backend/app/api/routers/similarity.py) */
+export interface RawSimilarityReading {
+    program_id?: string;
+    program_name?: string;
+    similarity_percent?: number;
+    passed?: boolean;
+    threshold_percent?: number;
+    calibrated?: boolean;
+    roi?: [number, number, number, number] | null;
+    present?: boolean;
+    products_counted?: number;
+    last_product?: {
+        index?: number;
+        similarity_percent?: number;
+        passed?: boolean;
+        finished_at?: number;
+    } | null;
+}
+
+/** Resultado de un producto que terminó de pasar frente a la cámara */
+export interface ProductPassResult {
+    readonly index: number;
+    readonly similarityPercent: number;
+    readonly passed: boolean;
+    /** Momento en ms (compatible con Date) */
+    readonly finishedAt: Timestamp;
+}
+
+/** Similitud de la ROI contra el producto modelo, lista para React */
+export interface SimilarityReading {
+    readonly programId: string;
+    readonly programName: string;
+    readonly similarityPercent: number;
+    readonly passed: boolean;
+    readonly thresholdPercent: number;
+    readonly calibrated: boolean;
+    /** Zona comparada, en píxeles del frame: [x1, y1, x2, y2]; null = frame completo */
+    readonly roi: readonly [number, number, number, number] | null;
+    /** Hay un producto pasando en este momento */
+    readonly present: boolean;
+    readonly productsCounted: number;
+    readonly lastProduct: ProductPassResult | null;
 }
 
 /**
@@ -95,4 +141,6 @@ export interface FrameMetadata {
      * de este frame; menor si se conservaron de la última inferencia (frames 'skipped').
      */
     readonly detectionsFromSequence: number;
+    /** Similitud contra el producto modelo (solo /ws/similarity-stream); null si no aplica */
+    readonly similarity?: SimilarityReading | null;
 }

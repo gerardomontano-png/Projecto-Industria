@@ -49,6 +49,7 @@ export function createDetectionHold(maxAgeMs = DEFAULT_HOLD_MAX_AGE_MS): Detecti
             byClass: last.byClass,
             sourceSize: last.sourceSize,
             detectionsFromSequence: last.detectionsFromSequence,
+            similarity: metadata.similarity ?? last.similarity ?? null,
           };
         }
         return metadata;
