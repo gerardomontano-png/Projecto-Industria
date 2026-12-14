@@ -108,6 +108,7 @@ def test_c1_la_migracion_crea_todo_el_esquema(db_url):
     assert set(inspector.get_table_names()) == {
         "alembic_version", "cameras", "processing_runs",
         "detection_events", "detections",
+        "inspection_programs", "inspection_program_images",
     }
     indices = {
         ix["name"] for tabla in Base.metadata.sorted_tables

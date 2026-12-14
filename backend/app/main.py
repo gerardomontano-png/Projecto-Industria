@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.api.middleware import MaxBodySizeMiddleware
-from app.api.routers import health, inference, similarity
+from app.api.routers import health, inference, inspection_programs, similarity
 from app.api.routers import stream, cameras
 from app.services.camera_session_manager import camera_session_manager
 from app.services.inference_lifecycle import inference_lifecycle
@@ -100,7 +100,8 @@ def create_app() -> FastAPI:
     app.add_middleware(
         MaxBodySizeMiddleware,
         max_bytes=settings.max_upload_bytes,
-        path_prefixes=("/inference",),
+        # Las rutas que reciben imágenes: inferencia, similitud y programas de inspección
+        path_prefixes=("/inference", "/inspection-programs"),
     )
 
     app.add_middleware(
@@ -119,6 +120,7 @@ def create_app() -> FastAPI:
 
     # Similitud contra un producto modelo (golden sample)
     app.include_router(similarity.router)
+    app.include_router(inspection_programs.router)
 
     # Gestión de cámaras (REST) y streaming en tiempo real (WebSocket)
     app.include_router(cameras.router)

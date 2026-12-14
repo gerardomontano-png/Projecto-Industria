@@ -126,6 +126,45 @@ Un evento es el resultado de procesar un frame concreto de una corrida.
 | `y2` | real | No | Esquina inferior derecha |
 | `attributes` | JSON | Sí | Datos extra del modelo (por ejemplo, texto de OCR). Nunca credenciales |
 
+### `inspection_programs` — programas de inspección por producto modelo
+
+Agregada en la migración `0002_inspection_programs`. Un programa reúne lo que necesita una línea para comparar cada producto contra un producto modelo (ver `docs/similitud-producto-modelo.md`).
+
+| Campo | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | texto (36) | No | Identificador UUID4 |
+| `name` | texto (100) | No | Nombre único del programa, por ejemplo "Galletas bandeja 12 pz" |
+| `camera_id` | texto (64) | No | Fuente que usa la aplicación (por ejemplo `"0"`); no es llave foránea porque las cámaras de la aplicación aún no se registran en `cameras` |
+| `method` | `similarity` | No | Método de comparación; por ahora solo similitud global |
+| `threshold_percent` | real | No | Umbral de aprobación en %, 80 por defecto |
+| `roi_x1` | entero | Sí | ROI en píxeles de la imagen: esquina superior izquierda |
+| `roi_y1` | entero | Sí | ROI: esquina superior izquierda |
+| `roi_x2` | entero | Sí | ROI: esquina inferior derecha |
+| `roi_y2` | entero | Sí | ROI: esquina inferior derecha |
+| `is_active` | booleano | No | Si es el programa en uso; solo uno a la vez |
+| `model_id` | texto (64) | Sí | Modelo de similitud con el que se procesaron las fotos; si cambia, se reprocesan |
+| `prototype` | binario | Sí | Vector del producto modelo (float32), resultado de procesar las fotos |
+| `calib_good_mean` | real | Sí | Similitud de un producto bueno típico (equivale a 100 %) |
+| `calib_floor` | real | Sí | Similitud que equivale a 0 % |
+| `calib_samples` | entero | No | Fotos de producto bueno usadas en la calibración (0 = sin calibrar) |
+| `created_at` | fecha UTC | No | Alta del registro |
+| `updated_at` | fecha UTC | No | Última modificación; se actualiza sola |
+
+### `inspection_program_images` — fotos de un programa
+
+| Campo | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| `id` | texto (36) | No | Identificador UUID4 |
+| `program_id` | texto (36) | No | Programa al que pertenece |
+| `kind` | `reference`, `good` | No | `reference` es la foto del producto modelo (una por programa); `good`, una foto de producto bueno para calibrar |
+| `position` | entero | No | Orden de la foto dentro de su tipo |
+| `content_type` | texto (50) | No | Tipo de la imagen tal como se subió (`image/png`, `image/jpeg`...) |
+| `width` | entero | No | Ancho en píxeles |
+| `height` | entero | No | Alto en píxeles |
+| `sha256` | texto (64) | No | Huella del archivo, para detectar duplicados o cambios |
+| `data` | binario | No | El archivo de imagen original |
+| `created_at` | fecha UTC | No | Alta del registro |
+
 ## Restricciones
 
 Los nombres siguen una convención fija (`ck_` para `CHECK`, `uq_` para únicas, `fk_` para llaves foráneas, `ix_` para índices), para que las migraciones futuras generen siempre los mismos.
@@ -179,6 +218,30 @@ Los nombres siguen una convención fija (`ck_` para `CHECK`, `uq_` para únicas,
 | `ck_detections_box_origin_non_negative` | La caja empieza dentro del frame |
 | `ck_detections_box_has_area` | `x2 > x1` y `y2 > y1` |
 
+### `inspection_programs`
+
+| Restricción | Regla |
+|---|---|
+| `uq_inspection_programs_name` | No hay dos programas con el mismo nombre |
+| `ck_inspection_programs_name_not_blank` | El nombre no puede estar vacío |
+| `ck_inspection_programs_camera_id_not_blank` | La cámara no puede estar vacía |
+| `ck_inspection_programs_threshold_in_range` | Umbral entre 0 y 100 |
+| `ck_inspection_programs_roi_complete_and_valid` | Las cuatro coordenadas de la ROI van juntas (todas o ninguna), con `0 ≤ x1 < x2` y `0 ≤ y1 < y2` |
+| `ck_inspection_programs_calib_samples_non_negative` | `calib_samples` ≥ 0 |
+| `ck_inspection_programs_updated_after_created` | `updated_at` no puede ser anterior a `created_at` |
+| `ck_inspection_programs_inspection_method` | Solo valores válidos de `method` |
+
+### `inspection_program_images`
+
+| Restricción | Regla |
+|---|---|
+| `fk_inspection_program_images_program_id_inspection_programs` | El programa debe existir. `ON DELETE CASCADE`: al borrar el programa se borran sus fotos |
+| `uq_inspection_program_images_program_id_kind_position` | No hay dos fotos del mismo tipo en la misma posición |
+| `ck_inspection_program_images_position_non_negative` | `position` ≥ 0 |
+| `ck_inspection_program_images_size_positive` | Ancho y alto positivos |
+| `ck_inspection_program_images_sha256_length` | La huella tiene 64 caracteres |
+| `ck_inspection_program_images_program_image_kind` | Solo valores válidos de `kind` |
+
 ## Índices
 
 Cada índice existe para una consulta concreta; no se agregaron índices "por si acaso", porque cada uno encarece las escrituras.
@@ -191,6 +254,8 @@ Cada índice existe para una consulta concreta; no se agregaron índices "por si
 | `ix_detection_events_camera_id_captured_at` | Eventos de una cámara en un rango de fechas, la consulta más frecuente de un historial |
 | `ix_detections_event_id` | Detecciones de un evento |
 | `ix_detections_label` | Buscar todas las apariciones de una etiqueta (por ejemplo, "pieza defectuosa") |
+| `uq_inspection_programs_single_active` | Índice único **parcial** (solo filas con `is_active` verdadero): garantiza en la base que haya un solo programa activo y acelera buscarlo |
+| `ix_inspection_program_images_program_id` | Fotos de un programa |
 
 Las restricciones únicas ya crean su propio índice, así que la búsqueda de un frame dentro de una corrida (`uq_detection_events_run_id_frame_seq`) no necesita otro.
 

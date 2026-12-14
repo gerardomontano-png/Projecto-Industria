@@ -231,16 +231,20 @@ class SimilarityService:
     def embed(self, image: np.ndarray) -> np.ndarray:
         return self.extractor.embed(image)
 
-    def compare(
-        self,
-        image: np.ndarray,
-        reference: np.ndarray,
-        good_samples: Sequence[np.ndarray] = (),
-        threshold_percent: float = DEFAULT_THRESHOLD_PERCENT,
-    ) -> SimilarityResult:
-        profile = build_reference(
+    def build_profile(
+        self, reference: np.ndarray, good_samples: Sequence[np.ndarray] = ()
+    ) -> ReferenceProfile:
+        """Procesa el producto modelo y sus fotos buenas (se puede guardar y reutilizar)."""
+        return build_reference(
             self.embed(reference), [self.embed(sample) for sample in good_samples]
         )
+
+    def compare_with_profile(
+        self,
+        image: np.ndarray,
+        profile: ReferenceProfile,
+        threshold_percent: float = DEFAULT_THRESHOLD_PERCENT,
+    ) -> SimilarityResult:
         raw = cosine(profile.prototype, self.embed(image))
         return SimilarityResult(
             model_id=self.model_id,
@@ -248,6 +252,17 @@ class SimilarityService:
             similarity_percent=profile.calibration.to_percent(raw),
             threshold_percent=float(threshold_percent),
             calibration=profile.calibration,
+        )
+
+    def compare(
+        self,
+        image: np.ndarray,
+        reference: np.ndarray,
+        good_samples: Sequence[np.ndarray] = (),
+        threshold_percent: float = DEFAULT_THRESHOLD_PERCENT,
+    ) -> SimilarityResult:
+        return self.compare_with_profile(
+            image, self.build_profile(reference, good_samples), threshold_percent
         )
 
 
