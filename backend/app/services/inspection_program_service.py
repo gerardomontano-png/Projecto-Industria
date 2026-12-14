@@ -150,8 +150,13 @@ def _reprocess_from_stored(program: InspectionProgram) -> None:
     )
 
 
-def _ensure_processed(program: InspectionProgram) -> ReferenceProfile:
-    """Vuelve a procesar las fotos si faltan datos o si cambió el modelo de similitud."""
+def ensure_profile(program: InspectionProgram) -> ReferenceProfile:
+    """
+    Producto modelo procesado del programa, listo para comparar.
+
+    Vuelve a procesar las fotos si faltan datos o si cambió el modelo de
+    similitud; el cambio queda en la sesión y se guarda con su commit.
+    """
     if program.prototype is None or program.model_id != _similarity().model_id:
         _reprocess_from_stored(program)
     return profile_of(program)
@@ -302,6 +307,23 @@ def replace_images(
     return program
 
 
+def add_good_sample(session: Session, program_id: str, image: UploadedImage) -> InspectionProgram:
+    """
+    Agrega una foto de producto bueno (p. ej. capturada desde la cámara) y recalibra.
+
+    La ROI del programa se aplica igual que a las demás fotos.
+    """
+    program = get_program(session, program_id)
+    goods = program.good_images
+    _validate_goods([*goods, image])
+    decoded = _decode(image)
+    next_position = max((g.position for g in goods), default=-1) + 1
+    program.images.append(_new_image(ProgramImageKind.GOOD, next_position, image, decoded))
+    _reprocess_from_stored(program)
+    _flush(session)
+    return program
+
+
 def activate_program(session: Session, program_id: str) -> InspectionProgram:
     repo = InspectionProgramRepository(session)
     program = get_program(session, program_id)
@@ -328,6 +350,6 @@ def delete_program(session: Session, program_id: str) -> None:
 
 def inspect_image(session: Session, program: InspectionProgram, image: UploadedImage) -> SimilarityResult:
     """Compara una imagen contra el producto modelo del programa, con su ROI y umbral."""
-    profile = _ensure_processed(program)
+    profile = ensure_profile(program)
     target = _crop(_decode(image), program.roi)
     return _similarity().compare_with_profile(target, profile, program.threshold_percent)

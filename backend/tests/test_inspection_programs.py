@@ -348,3 +348,41 @@ def test_la_base_impide_una_roi_incompleta():
     with pytest.raises(IntegrityError):
         with session_scope() as session:
             session.add(InspectionProgram(name="A", roi_x1=0, roi_y1=0))
+
+
+# ── Fotos buenas capturadas desde la cámara (PR 3) ────────────────────────────
+
+def agregar_bueno(client, program_id, image):
+    return client.post(
+        f"/inspection-programs/{program_id}/good-samples",
+        files={"image": ("captura.png", png(image), "image/png")},
+    )
+
+
+def test_agregar_foto_buena_recalibra(client):
+    program = crear(client).json()
+    assert program["calibration"]["samples"] == 0
+    for d in (-1, 0, 1):
+        response = agregar_bueno(client, program["id"], producto(desplazamiento=d))
+        assert response.status_code == 200
+    body = response.json()
+    assert body["calibration"]["calibrated"] is True
+    assert body["calibration"]["samples"] == 3
+    posiciones = [i["position"] for i in body["images"] if i["kind"] == "good"]
+    assert posiciones == [0, 1, 2]
+
+
+def test_agregar_foto_buena_respeta_el_maximo(client):
+    program = crear(client, goods=[producto(width=40, height=30)] * MAX_GOOD_SAMPLES).json()
+    response = agregar_bueno(client, program["id"], producto())
+    assert response.status_code == 400
+
+
+def test_agregar_foto_buena_invalida_responde_400(client):
+    program = crear(client).json()
+    response = client.post(
+        f"/inspection-programs/{program['id']}/good-samples",
+        files={"image": ("x.png", b"no es imagen", "image/png")},
+    )
+    assert response.status_code == 400
+    assert client.get(f"/inspection-programs/{program['id']}").json()["calibration"]["samples"] == 0
