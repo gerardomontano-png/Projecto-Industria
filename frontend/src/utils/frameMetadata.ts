@@ -9,6 +9,8 @@ import type {
   FrameMetadata,
   LocalizationDetection,
   RawFrameMetadata,
+  RawSimilarityReading,
+  SimilarityReading,
 } from '../types';
 
 type RawDetection = NonNullable<RawFrameMetadata['detections']>[number] & {
@@ -113,6 +115,40 @@ export function parseFrameMetadata(raw: unknown, sequence: number): FrameMetadat
         : null,
     detectionsStatus: parseDetectionsStatus(meta.detections_status),
     detectionsFromSequence: sequence,
+    similarity: parseSimilarity(meta.similarity),
+  };
+}
+
+/** `similarity` del backend → SimilarityReading; null si no viene o está incompleta */
+export function parseSimilarity(raw: unknown): SimilarityReading | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as RawSimilarityReading;
+  if (!isFiniteNumber(s.similarity_percent)) return null;
+  const roi =
+    Array.isArray(s.roi) && s.roi.length === 4 && s.roi.every(isFiniteNumber)
+      ? ([s.roi[0], s.roi[1], s.roi[2], s.roi[3]] as const)
+      : null;
+  const last = s.last_product;
+  const lastProduct =
+    last && isFiniteNumber(last.similarity_percent)
+      ? {
+          index: isFiniteNumber(last.index) ? last.index : 0,
+          similarityPercent: last.similarity_percent,
+          passed: last.passed === true,
+          finishedAt: isFiniteNumber(last.finished_at) ? Math.round(last.finished_at * 1000) : Date.now(),
+        }
+      : null;
+  return {
+    programId: typeof s.program_id === 'string' ? s.program_id : '',
+    programName: typeof s.program_name === 'string' ? s.program_name : '',
+    similarityPercent: Math.min(100, Math.max(0, s.similarity_percent)),
+    passed: s.passed === true,
+    thresholdPercent: isFiniteNumber(s.threshold_percent) ? s.threshold_percent : 80,
+    calibrated: s.calibrated === true,
+    roi,
+    present: s.present === true,
+    productsCounted: isFiniteNumber(s.products_counted) ? s.products_counted : 0,
+    lastProduct,
   };
 }
 

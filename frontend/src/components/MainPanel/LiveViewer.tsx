@@ -15,6 +15,8 @@ import { StreamSessionNotice } from './StreamSessionNotice';
 import { useJobStore } from '../../store/jobStore';
 import { retryJob } from '../../store/jobErrorBridge';
 import { computeContainFit } from '../../utils/bboxTransform';
+import { useActiveInspectionProgram } from '../../hooks/useInspectionPrograms';
+import { SimilarityOverlay } from './SimilarityOverlay';
 
 interface LiveViewerProps {
   camera: Camera;
@@ -65,17 +67,23 @@ export function LiveViewer({
     [roiX, roiY, roiW, roiH]
   );
 
+  // Con un producto modelo activo, la inspección compara la ROI contra él (similitud);
+  // sin él, sigue siendo la detección con el modelo YOLO, como antes.
+  const activeProgram = useActiveInspectionProgram();
+  const isLiveSimilarity = isInspectionRunning && activeProgram !== null;
+
   // El stream de inferencia en vivo solo devuelve detecciones de modelos de localización
   const jobModel = models.find((m) => m.id === job.modelId);
   const isDetectionModel = jobModel?.task === 'localization';
-  const isLiveInference = isInspectionRunning && isDetectionModel;
+  const isLiveInference = isInspectionRunning && !isLiveSimilarity && isDetectionModel;
+  const isLiveAnalysis = isLiveInference || isLiveSimilarity;
 
   // HU-11: el ROI va en la URL del WebSocket, así que moverlo durante la inspección
   // reconectaba el stream en cada cambio. Se fija al iniciar; los cambios aplican al
   // siguiente inicio. Se ajusta durante el render (patrón de React) para no mostrar un
   // render intermedio con el ROI sin fijar.
   const [roiSnapshot, setRoiSnapshot] = useState<Snapshot<NormalizedROI | null>>(null);
-  const nextRoiSnapshot = nextSnapshot(roiSnapshot, isLiveInference, streamRoi);
+  const nextRoiSnapshot = nextSnapshot(roiSnapshot, isLiveAnalysis, streamRoi);
   if (nextRoiSnapshot !== roiSnapshot) {
     setRoiSnapshot(nextRoiSnapshot);
   }
@@ -83,16 +91,21 @@ export function LiveViewer({
 
   const streamOptions = useMemo(
     () =>
-      isLiveInference
+      isLiveSimilarity
         ? {
-            mode: 'inference' as const,
-            modelId: job.modelId,
+            mode: 'similarity' as const,
             roi: inferenceRoi,
           }
-        : {
-            mode: 'stream' as const,
-          },
-    [isLiveInference, job.modelId, inferenceRoi]
+        : isLiveInference
+          ? {
+              mode: 'inference' as const,
+              modelId: job.modelId,
+              roi: inferenceRoi,
+            }
+          : {
+              mode: 'stream' as const,
+            },
+    [isLiveSimilarity, isLiveInference, job.modelId, inferenceRoi]
   );
 
   const {
@@ -104,7 +117,10 @@ export function LiveViewer({
     session,
     connectionState,
     retry,
+    captureFrame,
   } = useCameraStream(cameraId, streamOptions);
+  // Captura la zona de la ROI dibujada (o el frame completo) para el producto modelo
+  const captureZone = () => captureFrame(streamRoi);
         
   const imageFit = naturalSize ? computeContainFit(displaySize, naturalSize) : null;
 
@@ -142,6 +158,10 @@ export function LiveViewer({
         <DetectionCanvas ref={detectionCanvasRef} />
         {displaySize.width > 0 && (
           <ROICanvas width={displaySize.width} height={displaySize.height} cameraId={cameraId} imageFit={imageFit} />
+        )}
+        {/* Inspección por producto modelo: % de coincidencia sobre la zona de la ROI */}
+        {isLiveSimilarity && (
+          <SimilarityOverlay reading={frameMetadata?.similarity ?? null} fit={imageFit} />
         )}
         {/* T-036: "activa" solo si de verdad está inspeccionando; si reconecta, "en pausa" */}
         {isInspectionRunning && !jobPaused && (
@@ -183,6 +203,8 @@ export function LiveViewer({
           naturalWidth={naturalSize?.width ?? naturalWidth}
           naturalHeight={naturalSize?.height ?? naturalHeight}
           menuOptionSelected={activeItem}
+          captureZone={captureZone}
+          hasRoi={streamRoi !== null}
         />
       )}
     </div>

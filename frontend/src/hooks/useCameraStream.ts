@@ -37,13 +37,18 @@ import type { AccuracyLevel } from '../store/detectionColorStore';
 
 const STREAM_WS_URL = `${WS_URL}/ws/stream`;
 const INFERENCE_WS_URL = `${WS_URL}/ws/inference-stream`;
+const SIMILARITY_WS_URL = `${WS_URL}/ws/similarity-stream`;
 /** T-015: tiempo máximo de caída continua antes de pasar a 'disconnected' y dejar de reintentar (2 min). */
 const MAX_RECONNECT_MS = 120_000;
 
 
 interface CameraStreamOptions {
-  /** 'inference' abre /ws/inference-stream y cada frame trae sus detecciones */
-  mode?: 'stream' | 'inference';
+  /**
+   * 'inference' abre /ws/inference-stream y cada frame trae sus detecciones.
+   * 'similarity' abre /ws/similarity-stream: compara la ROI contra el producto modelo
+   * del programa activo y cada frame analizado trae `similarity`.
+   */
+  mode?: 'stream' | 'inference' | 'similarity';
   modelId?: string;
   conf?: number;
   iou?: number;
@@ -58,18 +63,21 @@ interface CameraStreamOptions {
 /** Tras este tiempo abierta, una conexión se considera sana y el siguiente corte reinicia la espera */
 const STABLE_CONNECTION_MS = 5_000;
 
-function buildWsUrl(
+export function buildWsUrl(
   cameraId: string,
   options: CameraStreamOptions,
   pixelRoi: ROIPixelCoords | null
 ): string {
   const params = new URLSearchParams();
   params.set('camera_id', cameraId);
+  const analyzes = options.mode === 'inference' || options.mode === 'similarity';
 
   if (options.mode === 'inference') {
     if (options.modelId) params.set('model_id', options.modelId);
     if (options.conf !== undefined) params.set('conf', String(options.conf));
     if (options.iou !== undefined) params.set('iou', String(options.iou));
+  }
+  if (analyzes) {
     if (options.inferEveryNFrames !== undefined) {
       params.set('infer_every_n_frames', String(options.inferEveryNFrames));
     }
@@ -81,7 +89,12 @@ function buildWsUrl(
     }
   }
 
-  const base = options.mode === 'inference' ? INFERENCE_WS_URL : STREAM_WS_URL;
+  const base =
+    options.mode === 'inference'
+      ? INFERENCE_WS_URL
+      : options.mode === 'similarity'
+        ? SIMILARITY_WS_URL
+        : STREAM_WS_URL;
   return `${base}?${params.toString()}`;
 }
 
@@ -141,6 +154,11 @@ interface UseCameraStreamResult {
   session: StreamSessionStatus;
   /** HU-12: vuelve a conectar a mano (tras un fin de sesión o un error no recuperable) */
   retry: () => void;
+  /**
+   * Recorta la zona `roi` (normalizada 0–1; null = frame completo) del frame que se está
+   * mostrando, en su resolución real, como JPEG. null si todavía no hay frame.
+   */
+  captureFrame: (roi?: NormalizedROI | null) => Promise<Blob | null>;
 }
 
 export function useCameraStream(
@@ -191,7 +209,8 @@ export function useCameraStream(
   // el stream sin modelo no es un evento de inferencia y no debe pisar el guardado.
   const liveEventMetaRef = useRef<Omit<LiveInferenceFrame, 'jpeg' | 'detections'> | null>(null);
   const isInference = options.mode === 'inference';
-  const endpoint = isInference ? 'inference' : 'stream';
+  // La similitud en vivo también es un análisis: sus errores se tratan como los de la inferencia
+  const endpoint = isInference || options.mode === 'similarity' ? 'inference' : 'stream';
   useEffect(() => {
     liveEventMetaRef.current = isInference
       ? { cameraId, modelId: modelId ?? null, roi: pixelRoi }
@@ -468,6 +487,25 @@ export function useCameraStream(
     connectRef.current();
   }, []);
 
+  const captureFrame = useCallback(async (roi?: NormalizedROI | null): Promise<Blob | null> => {
+    const drawn = lastDrawnRef.current;
+    if (!drawn) return null;
+    const { bitmap } = drawn;
+    const zone = roi
+      ? roiToBackendParams(roi, { width: bitmap.width, height: bitmap.height })
+      : { x1: 0, y1: 0, x2: bitmap.width, y2: bitmap.height };
+    const width = zone.x2 - zone.x1;
+    const height = zone.y2 - zone.y1;
+    if (width <= 0 || height <= 0) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, zone.x1, zone.y1, width, height, 0, 0, width, height);
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.92));
+  }, []);
+
   return {
     canvasRef,
     detectionCanvasRef,
@@ -479,5 +517,6 @@ export function useCameraStream(
     frameMetadata,
     session,
     retry,
+    captureFrame,
   };
 }
