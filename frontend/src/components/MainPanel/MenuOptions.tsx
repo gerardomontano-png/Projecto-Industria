@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { AccuracyColorPanel } from './AccuracyColorPanel';
 import { ROICoordinatesPanel } from './ROICoordinatesPanel';
 import { LiveFrameDetections } from './ResultsHistoryPanel';
+import { ProductModelPanel } from './ProductModelPanel';
 
 interface MenuOptionsProps {
   cameraId: string;
   naturalWidth?: number;
   naturalHeight?: number;
   menuOptionSelected: string;
+  /** Recorta del video la zona de la ROI (para tomar el producto modelo de la cámara) */
+  captureZone: () => Promise<Blob | null>;
+  hasRoi: boolean;
 }
 
 // Componente reutilizable de tabs
@@ -107,7 +111,14 @@ function OCRMenu() {
   );
 }
 
-export function MenuOptions({ cameraId, naturalWidth, naturalHeight, menuOptionSelected }: MenuOptionsProps) {
+export function MenuOptions({
+  cameraId,
+  naturalWidth,
+  naturalHeight,
+  menuOptionSelected,
+  captureZone,
+  hasRoi,
+}: MenuOptionsProps) {
   switch (menuOptionSelected) {
     case 'ROI':
       return (
@@ -123,6 +134,12 @@ export function MenuOptions({ cameraId, naturalWidth, naturalHeight, menuOptionS
       return <LocalizacionMenu />;
     case 'OCR':
       return <OCRMenu />;
+    case 'Producto modelo':
+      return (
+        <div className="flex flex-col gap-3 w-5/6">
+          <ProductModelPanel cameraId={cameraId} captureZone={captureZone} hasRoi={hasRoi} />
+        </div>
+      );
     case 'Medición':
       return (
         <div className="text-[13px] text-[#6b7280] dark:text-white">

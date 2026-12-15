@@ -34,6 +34,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Enum as SAEnum,
     Float,
@@ -41,6 +42,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -362,3 +364,134 @@ class Detection(Base):
     @validates("attributes")
     def _validate_attributes(self, _key: str, value: Optional[dict]) -> Optional[dict]:
         return _reject_credentials("attributes", value)
+
+
+# ── Programas de inspección (producto modelo) ─────────────────────────────────
+
+class InspectionMethod(str, Enum):
+    # Similitud global contra el producto modelo (vector de características)
+    SIMILARITY = "similarity"
+
+
+class ProgramImageKind(str, Enum):
+    REFERENCE = "reference"  # foto del producto modelo (exactamente una)
+    GOOD = "good"            # fotos de producto bueno para calibrar
+
+
+class InspectionProgram(Base):
+    """
+    Programa de inspección de una línea: producto modelo, ROI y criterio.
+
+    Guarda también el resultado de procesar sus fotos (prototipo y calibración),
+    para no recalcularlo en cada inspección. `camera_id` es la fuente que usa la
+    aplicación (p. ej. "0"); no es llave foránea porque las cámaras de la
+    aplicación todavía no se registran en la tabla `cameras`.
+    """
+
+    __tablename__ = "inspection_programs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    camera_id: Mapped[str] = mapped_column(String(64), nullable=False, default="0")
+    method: Mapped[InspectionMethod] = mapped_column(
+        _enum_column(InspectionMethod, "inspection_method"),
+        nullable=False,
+        default=InspectionMethod.SIMILARITY,
+    )
+    threshold_percent: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
+    # ROI en píxeles de la imagen; las cuatro o ninguna
+    roi_x1: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    roi_y1: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    roi_x2: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    roi_y2: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Resultado de procesar las fotos con `model_id`; se recalcula si cambia el modelo
+    model_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    prototype: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    calib_good_mean: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    calib_floor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    calib_samples: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+    images: Mapped[list["InspectionProgramImage"]] = relationship(
+        back_populates="program",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by=lambda: (InspectionProgramImage.kind, InspectionProgramImage.position),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("name"),
+        CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint("length(trim(camera_id)) > 0", name="camera_id_not_blank"),
+        CheckConstraint(
+            "threshold_percent >= 0 AND threshold_percent <= 100", name="threshold_in_range"
+        ),
+        CheckConstraint(
+            "(roi_x1 IS NULL AND roi_y1 IS NULL AND roi_x2 IS NULL AND roi_y2 IS NULL) OR "
+            "(roi_x1 IS NOT NULL AND roi_y1 IS NOT NULL AND roi_x2 IS NOT NULL AND roi_y2 IS NOT NULL "
+            "AND roi_x1 >= 0 AND roi_y1 >= 0 AND roi_x2 > roi_x1 AND roi_y2 > roi_y1)",
+            name="roi_complete_and_valid",
+        ),
+        CheckConstraint("calib_samples >= 0", name="calib_samples_non_negative"),
+        CheckConstraint("updated_at >= created_at", name="updated_after_created"),
+    )
+
+    @property
+    def roi(self) -> Optional[tuple[int, int, int, int]]:
+        if self.roi_x1 is None:
+            return None
+        return (self.roi_x1, self.roi_y1, self.roi_x2, self.roi_y2)
+
+    @property
+    def reference_image(self) -> Optional["InspectionProgramImage"]:
+        return next((i for i in self.images if i.kind == ProgramImageKind.REFERENCE), None)
+
+    @property
+    def good_images(self) -> list["InspectionProgramImage"]:
+        return [i for i in self.images if i.kind == ProgramImageKind.GOOD]
+
+
+# Solo un programa activo a la vez: índice único parcial sobre los activos
+Index(
+    "uq_inspection_programs_single_active",
+    InspectionProgram.is_active,
+    unique=True,
+    sqlite_where=InspectionProgram.is_active.is_(True),
+    postgresql_where=InspectionProgram.is_active.is_(True),
+)
+
+
+class InspectionProgramImage(Base):
+    """Foto de un programa: el producto modelo o una foto de producto bueno."""
+
+    __tablename__ = "inspection_program_images"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    program_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("inspection_programs.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[ProgramImageKind] = mapped_column(
+        _enum_column(ProgramImageKind, "program_image_kind"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+    program: Mapped[InspectionProgram] = relationship(back_populates="images")
+
+    __table_args__ = (
+        UniqueConstraint("program_id", "kind", "position"),
+        CheckConstraint("position >= 0", name="position_non_negative"),
+        CheckConstraint("width > 0 AND height > 0", name="size_positive"),
+        CheckConstraint("length(sha256) = 64", name="sha256_length"),
+        Index(None, "program_id"),
+    )
+

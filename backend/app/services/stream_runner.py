@@ -68,7 +68,22 @@ from app.services.stream_states import (
 logger = logging.getLogger(__name__)
 
 # Sin `control`: infer(frame). Con `control`: infer(frame, roi), con roi = (x1, y1, x2, y2) | None.
-InferFn = Callable[..., list]
+# Devuelve la lista de detecciones o, si además trae datos propios del frame, un InferOutput.
+InferFn = Callable[..., "list | InferOutput"]
+
+
+@dataclass(frozen=True)
+class InferOutput:
+    """
+    Resultado de una inferencia con datos extra para el mensaje de ESE frame.
+
+    `extra` se agrega al JSON del mensaje (p. ej. `similarity` en la inspección
+    por producto modelo). Solo viaja en los frames que se infirieron: en los
+    omitidos o vencidos el cliente conserva el último valor.
+    """
+
+    detections: list = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
 
 # Tiempo máximo que un frame espera su inferencia antes de enviarse sin detecciones.
 # Imagen y detecciones viajan juntas, así que un frame solo puede llevar detecciones
@@ -189,15 +204,20 @@ async def _receive_loop(
 
 def _call_infer(infer: InferFn, frame: np.ndarray, roi, with_roi: bool) -> tuple:
     """
-    Se ejecuta en un hilo. Una ROI inválida o fuera del frame no es un fallo del
-    stream: el frame se envía sin detecciones y con `detections_status`
-    "roi_out_of_frame". Cubre tanto RoiOutOfFrame (ROI en vivo) como
-    ROIValidationError (contrato de ROI absoluta).
+    Se ejecuta en un hilo. Devuelve (detecciones, estado, extra).
+
+    Una ROI inválida o fuera del frame no es un fallo del stream: el frame se
+    envía sin detecciones y con `detections_status` "roi_out_of_frame". Cubre
+    tanto RoiOutOfFrame (ROI en vivo) como ROIValidationError (contrato de ROI
+    absoluta).
     """
     try:
-        return (infer(frame, roi) if with_roi else infer(frame)), STATUS_OK
+        result = infer(frame, roi) if with_roi else infer(frame)
     except (RoiOutOfFrame, ROIValidationError):
-        return [], STATUS_ROI_OUT_OF_FRAME
+        return [], STATUS_ROI_OUT_OF_FRAME, {}
+    if isinstance(result, InferOutput):
+        return result.detections, STATUS_OK, result.extra
+    return result, STATUS_OK, {}
 
 
 def _log_late_failure(future: asyncio.Future) -> None:
@@ -243,6 +263,7 @@ async def _pipeline_loop(
             config = RoiConfig()
 
         detections: list = []
+        infer_extra: dict = {}
         status = STATUS_DISABLED
         if infer is not None:
             status = STATUS_SKIPPED
@@ -257,7 +278,7 @@ async def _pipeline_loop(
                     )
                     inflight.add_done_callback(_log_late_failure)
                     try:
-                        detections, status = await asyncio.wait_for(
+                        detections, status, infer_extra = await asyncio.wait_for(
                             asyncio.shield(inflight), timeout_s
                         )
                     except asyncio.TimeoutError:
@@ -273,6 +294,8 @@ async def _pipeline_loop(
             # Con qué ROI/versión se infirió ESTE frame
             extra["roi"] = roi_to_dict(config.roi)
             extra["roi_version"] = config.version
+        if infer_extra:
+            extra.update(infer_extra)
         message = await loop.run_in_executor(
             None,
             functools.partial(
